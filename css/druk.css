@@ -1,0 +1,30 @@
+/* Wydruk i PDF zakładek: sama treść, bez pól, guzików i paska panelu. Dyplomy, kartki, umowy i arkusz nagród mają własne strony. */
+@page lista { size: A4 landscape; margin: 11mm; }
+@media print {
+  #app { page: lista; }
+  html, body, .main, #view { background: #fff !important; }
+  .topbar { background: #fff !important; color: #14161a !important; padding: 0 0 3mm !important; margin: 0 0 5mm !important; min-height: 0 !important; height: auto !important; border-bottom: 2px solid #d4b36b !important; box-shadow: none !important; }
+  .topbar h1 { color: #14161a !important; font-size: 17pt !important; }
+  .topbar > :not(div:first-child), .topbar__podtytul { display: none !important; }
+  .main, #view { padding: 0 !important; margin: 0 !important; }
+  #view .btn, #view .ikonka, #view form, #view .rozpychacz, #view input[type=file], #modal-root { display: none !important; }
+  .karta { break-inside: auto; page-break-inside: auto; }
+  tr, li, .kafel, .kpi { break-inside: avoid; }
+  thead { display: table-header-group; }
+  h1, h2, h3, .karta__naglowek { break-after: avoid; }
+
+  #view :is(input:not([type=checkbox], [type=radio], [type=color], [type=range]), select, textarea) {
+    border: 0 !important; background: none !important; box-shadow: none !important; padding-inline: 0 !important; min-width: 0 !important; color: #14161a !important; opacity: 1; appearance: none; -webkit-appearance: none; resize: none;
+  }
+  #view textarea { field-sizing: content; height: auto !important; min-height: 0 !important; }
+  #view ::placeholder { color: transparent !important; }
+  #view ::-webkit-calendar-picker-indicator, #view ::-webkit-inner-spin-button { display: none !important; }
+  #view .druk-pusta { visibility: hidden; }
+
+  #view :has(> table) { overflow: visible !important; }
+  #view table { min-width: 0 !important; width: 100% !important; font-size: 8.5pt; }
+  #view :is(th, td) { position: static !important; padding: 1.4mm 1.6mm !important; min-width: 0 !important; background-clip: padding-box; }
+  #view :is(td, th) :is(input:not([type=checkbox]), select) { width: 100% !important; font-size: 8.5pt !important; height: auto !important; min-height: 0 !important; }
+  .kmk, .kmk-druk { margin-inline: 0 !important; }
+}
+@media print{.wb__ruch,.wb__wiersz>button:not(.wb__nazwa){display:none!important}}

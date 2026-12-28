@@ -1,0 +1,6 @@
+stan/
+__pycache__/
+*.pyc
+.DS_Store
+wydanie/
+_archiwum/
