@@ -88,9 +88,13 @@ Poprzednie pliki panelu trafiają do `stan/poprzednia-wersja/`, więc znajdziesz
 
 ## Licencja
 
-Kod panelu: PolyForm Shield License 1.0.0, tekst w pliku `LICENSE`. Możesz używać panelu za darmo, także przy płatnych
-turniejach, i zmieniać go pod siebie. Nie możesz zrobić z niego produktu ani usługi, które konkurują z panelem albo z usługami,
-które prowadzimy z jego użyciem. Wiążący jest tekst w pliku `LICENSE`.
+Kod panelu: PolyForm Shield License 1.0.0, tekst w pliku `LICENSE`, z dodatkową zgodą w pliku `ZGODA-DLA-ORGANIZATOROW.md`.
+Możesz zmieniać panel pod siebie.
+
+Organizujesz turnieje, także płatne albo na zlecenie? Możesz używać panelu za darmo. Takiego użycia nie uznajemy za konkurencję.
+Osobnej zgody Fundacji wymaga sprzedaż, wynajem lub udostępnianie samego panelu jako własnego produktu albo usługi.
+
+Wiążące są teksty w obu plikach.
 
 Nazwa i logo PROGRESS CUP (`img/logo.png`) oraz bohater marki (`img/bohater.png`) nie są objęte licencją kodu. W swojej wersji podmień je na własne.
 

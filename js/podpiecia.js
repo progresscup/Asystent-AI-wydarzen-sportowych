@@ -15,9 +15,7 @@ PC.podpiecia = (function () {
   let gm = {};            // Gmail: {polaczone, adres, nazwa}
   let fz = {};            // Formularze Google: {polaczone, konto}
   let fb = {};            // Facebook: {klucze, id, polaczone, strona, strony, powrot}
-  let wd = {};            // wiedza marki: {foldery, pamiec, jestPamiec, pliki}
   const testy = {};       // id podpięcia -> {stan: 'trwa'|'ok'|'blad', opis, html, dla: ustawienia, przy których sprawdzono}
-  let zegar = 0;
   let przewin = '';
   let miejsce = null;     // element, w którym stoją karty
 
@@ -29,23 +27,7 @@ PC.podpiecia = (function () {
   const terminal = (win) => win ? 'Otwórz PowerShell: kliknij Start, wpisz PowerShell i naciśnij Enter.' : 'Otwórz Terminal: naciśnij Command i spację, wpisz Terminal i naciśnij Enter.';
   const WKLEJ = '<span>Skopiuj to polecenie, wklej je w tym oknie i naciśnij Enter:</span>';
 
-  const marka = () => { const p = PC.store.stan().profil || {}; return [p.skrot, p.nazwa]; };
-  const doWiedzy = (tresc) => fetch('/api/wiedza', tresc ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ marka: marka() }, tresc)) } : { cache: 'no-store' })
-    .then((r) => r.json()).then((d) => { if (!d.ok) throw new Error(d.blad || 'Nie udało się.'); return d; });
-  /* co bohater ma w plikach; „html”, bo liczby stoją osobno od napisów do tłumaczenia */
-  const stanWiedzy = (p) => !p ? '' : p.trwa ? '<span>Układam tematy</span> ' + p.gotowe + '/' + p.wszystkich : '<span>Tematy:</span> ' + p.tematow + (p.kiedy ? ' · ' + U().fmtData(p.kiedy) : '');
-
   const PODPIECIA = [
-    { id: 'wiedza', nazwa: 'Wiedza marki', zrodlo: 'Dokumenty z Twoich folderów i notatki Claude',
-      doCzego: 'Bohater odpowiada też na pytania o to, czego nie ma w panelu. Układa dokumenty w tematy ze spisem i dopisuje to, co powiesz mu w rozmowie.', gdzie: 'Rozmowa z bohaterem',
-      srodek: () => '<div class="pd__fakt">' + ((wd.foldery || []).length ? '<ul class="wd__lista">' + wd.foldery.map((f) => '<li><b data-bez-tlumaczenia title="' + U().esc(f.adres) + '">' + U().esc(f.nazwa) + '</b><span class="male">' + (f.jest ? '<span>Pliki:</span> ' + f.plikow : 'Nie ma takiego folderu') +
-          '</span><button class="btn btn--maly btn--cichy" data-wd-usun="' + U().esc(f.adres) + '">Usuń</button></li>').join('') + '</ul>' : '') +
-        (wd.jestPamiec ? '<label class="wd__pamiec"><input type="checkbox" id="wd-pamiec"' + (wd.pamiec ? ' checked' : '') + '>Pamięć Claude o tej marce</label>' : '') +
-        '<div><button class="btn' + ((wd.foldery || []).length ? '' : ' btn--glowny') + '" id="wd-dodaj">Dodaj folder</button>' +
-        (wd.pliki && wd.pliki.tematow ? ' <button class="btn" id="wd-otworz">Otwórz pliki</button>' : '') + ((wd.foldery || []).length || wd.pamiec ? ' <button class="btn btn--cichy" id="wd-uloz"' + (wd.pliki && wd.pliki.trwa ? ' disabled' : '') + '>Odśwież tematy</button>' : '') + '</div>' +
-        '<p class="male przygaszone">Foldery z umowami i archiwa są pomijane. Fragmenty pasujące do tematu idą do modelu AI, telefony, maile i numery kont nie.</p></div>',
-      gotowe: () => !!((wd.foldery || []).length || wd.pamiec), dla: () => JSON.stringify([wd.foldery, wd.pamiec, wd.pliki]),
-      test: () => doWiedzy().then((d) => { wd = d; return { ok: !(d.pliki.blad && !d.pliki.trwa), html: d.pliki.blad && !d.pliki.trwa ? U().esc(d.pliki.blad) : stanWiedzy(d.pliki) }; }) },
     { id: 'jev', nazwa: 'JEV', zrodlo: 'Twoje konto w TypeSafe AI',
       doCzego: 'Ocenia, czy tekst od AI spełnia wymagania i trzyma się danych, oraz odsiewa nabory, które nie pasują. Oceniany tekst razem z danymi turnieju i profilu idzie do TypeSafe.', gdzie: 'Patronaty i wnioski, Profil, Konkursy, Regulamin, Strona i wyniki',
       srodek: () => '<div class="pd__fakt">' + kroki(['<span>Otwórz konsolę TypeSafe i zaloguj się.</span>' + lacze('https://console.typesafe.ai/', 'Otwórz'),
@@ -116,7 +98,7 @@ PC.podpiecia = (function () {
   ];
 
   function wczytaj(root) {
-    doWiedzy().then((d) => { wd = d; }, () => { wd = {}; }).then(() => fetch('/api/jev-klucz', { cache: 'no-store' }))
+    fetch('/api/jev-klucz', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => PC.widoki.faktury.zapytaj('').then((f) => { fakt = f; }, () => { fakt = {}; }).then(() => PC.dokument.canva()).then((c) => { cv = c; }, () => { cv = {}; }).then(() => PC.facebook.zapytaj()).then((f) => { fb = f; }, () => { fb = {}; }).then(() => PC.poczta.zapytaj()).then((g) => { gm = g; }, () => { gm = {}; }).then(() => PC.formularze.zapytaj()).then((x) => { fz = x; }, () => { fz = {}; }).then(() => d))
       .then((d) => { if (!d.ok) throw new Error(d.blad || 'brak danych'); dane = d; blad = ''; rysuj(root); })
@@ -236,20 +218,6 @@ PC.podpiecia = (function () {
     };
     const jo = root.querySelector('#jev-odlacz');
     if (jo) jo.onclick = () => zJev({ akcja: 'odlacz' }, 'JEV odłączony.');
-
-    const zmienWiedze = (tresc, b) => { if (b) b.disabled = true; return doWiedzy(tresc).then((d) => { wd = d; delete testy.wiedza; rysuj(root); pilnuj(); }).catch((e) => { U().toast(e.message, 'blad'); rysuj(root); }); };
-    /* tematy układają się w tle kilka minut, więc karta sama pokazuje postęp */
-    const pilnuj = () => { clearTimeout(zegar); if (wd.pliki && wd.pliki.trwa) zegar = setTimeout(() => { if (!document.body.contains(root) || !root.querySelector('#wd-dodaj')) return; doWiedzy().then((d) => { wd = d; const x = PODPIECIA[0];
-      if (d.pliki.trwa) { testy.wiedza = { stan: 'ok', html: stanWiedzy(d.pliki), dla: x.dla() }; root.querySelector('[data-stan="wiedza"]').innerHTML = stanHTML('wiedza'); } else { delete testy.wiedza; rysuj(root); }
-      pilnuj(); }, () => {}); }, 4000); };
-    const naWd = (id, f) => { const b = root.querySelector(id); if (b) b.onclick = () => f(b); };
-    naWd('#wd-dodaj', (b) => zmienWiedze({ akcja: 'dodaj' }, b));
-    naWd('#wd-otworz', () => doWiedzy({ akcja: 'otworz' }).catch((e) => U().toast(e.message, 'blad')));
-    naWd('#wd-uloz', (b) => zmienWiedze({ akcja: 'uloz' }, b));
-    root.querySelectorAll('[data-wd-usun]').forEach((b) => { b.onclick = () => zmienWiedze({ akcja: 'usun', adres: b.getAttribute('data-wd-usun') }, b); });
-    const wdp = root.querySelector('#wd-pamiec');
-    if (wdp) wdp.onchange = () => zmienWiedze({ akcja: 'pamiec', jest: wdp.checked });
-    pilnuj();
 
     const podepnij = (tresc, potem) => PC.widoki.faktury.zapytaj('', tresc)
       .then((f) => { fakt = f; delete testy.fakturownia; rysuj(root); potem(); }).catch((e) => U().toast(e.message, 'blad'));

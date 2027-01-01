@@ -638,12 +638,6 @@ table.tabela--zespoly .num .pole-inline{padding-inline:6px;text-align:center}tab
 @media(max-width:640px){.nd{inset-inline-end:12px;bottom:12px;gap:14px}.nd.is-otwarty .nd__bohater img{width:74px}.nd__dymek{width:min(340px,calc(100vw - 118px));margin-bottom:50px;padding-inline:14px}.nd__pas{margin-inline:-14px;padding:12px 14px 14px}}
 @media print{.nd{display:none!important}.main{padding-bottom:0}}
 
-/* karta „Wiedza marki” w Ustawieniach */
-.wd__lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.wd__lista li{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--linia);border-radius:10px;font-size:14px}
-.wd__lista b{flex:1;min-width:0;overflow-wrap:anywhere}
-.pd__fakt label.wd__pamiec{display:flex;align-items:center;gap:9px;font-size:14px}
-.pd__fakt .wd__pamiec input{flex:none;width:18px;min-width:18px;min-height:18px;height:18px;padding:0}
 .nd__pytanie input::placeholder{text-overflow:ellipsis}
 .nd__pytanie input{text-overflow:ellipsis}
 @media(max-width:640px){.nd__pytanie{padding-inline-start:13px}.nd__pytanie input{font-size:16px}.nd__pytanie input::placeholder{font-size:13.5px}}

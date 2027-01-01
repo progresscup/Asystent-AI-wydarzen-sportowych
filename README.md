@@ -21,7 +21,7 @@ komputerze, bez zakładania konta. Każda zakładka zdejmuje jeden kłopot:
 | Umowy, rachunki, faktury | Umowy i faktury, Budżet |
 | Ile czego kupić (najpierw wpisujesz, ile i dla kogo, potem „Potrzebę” sam albo po „Sprawdź zapotrzebowanie”, rachunek sprawdza JEV) | Magazyn |
 
-Status: ROBOCZY, przed pierwszym wydaniem. Nasz kod jest na PolyForm Shield 1.0.0 (polecenie właściciela 2026-12-31, wcześniej AGPL-3.0). Biblioteki mają licencje MIT, BSD i Apache. PDF obsługuje `pdfy.py`.
+Status: ROBOCZY, przed pierwszym wydaniem. Nasz kod jest na PolyForm Shield 1.0.0 (polecenie właściciela 2026-12-31, wcześniej AGPL-3.0). Organizatorzy mają dodatkową zgodę na turnieje płatne i na zlecenie: `wydanie-zrodla/ZGODA-DLA-ORGANIZATOROW.md` (polecenie właściciela 2027-01-01, przed publicznym wydaniem do sprawdzenia przez prawnika). Biblioteki mają licencje MIT, BSD i Apache. PDF obsługuje `pdfy.py`.
 
 ## Wydanie
 
