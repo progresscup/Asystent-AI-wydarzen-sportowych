@@ -4,7 +4,7 @@
 
     python3 zbuduj.py
 
-Wynik: wydanie/panel/, bez danych, kopii i narzędzi autora. README i licencja wydania są w wydanie-zrodla/.
+Wynik: wydanie/panel/, bez danych, kopii i narzędzi autora. Do wersja.json dopisuje sumy obrazów.
 """
 
 import hashlib
@@ -16,7 +16,7 @@ import sys
 
 K = os.path.dirname(os.path.abspath(__file__))
 CEL = os.path.join(K, "wydanie", "panel")
-POMIN = {".git", "stan", "wydanie", "wydanie-zrodla", "_archiwum", "__pycache__", ".venv", ".DS_Store", "zbuduj.py", "README.md"}
+POMIN = {".git", "stan", "wydanie", "instalatory", "_archiwum", "__pycache__", ".venv", ".DS_Store", "zbuduj.py"}
 # nazwy, które nie mogą wyjść w wydaniu, po jednej w wierszu; lista leży poza kodem i poza gitem
 with open(os.path.join(K, "stan", "zakazane-nazwy.txt"), encoding="utf-8") as _f:
     ZAKAZ = re.compile("|".join(w.strip() for w in _f if w.strip()), re.I)
@@ -37,10 +37,6 @@ def zbuduj() -> None:
             if n.endswith((".py", ".js", ".css", ".html", ".json", ".command", ".md", ".txt")):
                 with open(os.path.join(K, p), encoding="utf-8") as f:
                     bledy += ["%s:%d %s" % (p, i, x.group(0)) for i, w in enumerate(f, 1) for x in [ZAKAZ.search(w)] if x]
-    for n in os.listdir(os.path.join(K, "wydanie-zrodla")):
-        shutil.copy2(os.path.join(K, "wydanie-zrodla", n), os.path.join(CEL, n))
-        with open(os.path.join(CEL, n), encoding="utf-8") as f:
-            bledy += ["%s:%d %s" % (n, i, x.group(0)) for i, w in enumerate(f, 1) for x in [ZAKAZ.search(w)] if x]
     # po tych sumach aktualizacja poznaje obrazy, które organizator podmienił na własne
     wersja, obrazy = os.path.join(CEL, "wersja.json"), {}
     for folder, _, pliki in os.walk(os.path.join(CEL, "img")):
@@ -49,8 +45,9 @@ def zbuduj() -> None:
                 obrazy[os.path.relpath(os.path.join(folder, n), CEL).replace(os.sep, "/")] = hashlib.sha256(f.read()).hexdigest()
     with open(wersja, encoding="utf-8") as f:
         d = json.load(f)
-    with open(wersja, "w", encoding="utf-8") as f:
-        json.dump(dict(d, obrazy=obrazy), f, ensure_ascii=False, indent=1)
+    for plik in (wersja, os.path.join(K, "wersja.json")):          # drugi idzie do repozytorium, skąd organizator bierze ZIP
+        with open(plik, "w", encoding="utf-8") as f:
+            json.dump(dict(d, obrazy=dict(sorted(obrazy.items()))), f, ensure_ascii=False, indent=1)
     if bledy:
         shutil.rmtree(CEL)
         sys.exit("Nazwy, które nie powinny wyjść w wydaniu:\n" + "\n".join(bledy))

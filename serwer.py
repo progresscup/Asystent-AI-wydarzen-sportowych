@@ -121,6 +121,10 @@ def ostatnia_kopia(z_baza):
 
 
 class Uchwyt(http.server.SimpleHTTPRequestHandler):
+    # Windows bierze typy z rejestru, a tam .js i .css bywają zwykłym tekstem
+    extensions_map = dict(http.server.SimpleHTTPRequestHandler.extensions_map, **{
+        ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2"})
+
     def parse_request(self):
         ok = super().parse_request()
         org.z_ciasteczek(self.headers.get("Cookie", "") if ok else "")

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Nowa wersja panelu: raz dziennie pyta progresscup.pl o numer, a wgrywa ją dopiero po kliknięciu w Ustawieniach.
 
-Numer wydania stoi w wersja.json obok serwer.py. Folder autora go nie ma, więc tam nic się nie wgrywa.
+Numer wydania stoi w wersja.json obok serwer.py. W folderze z .git (autor, git clone) nic się nie wgrywa.
 Przed podmianą nowa wersja musi się uruchomić w osobnym folderze. Podmienione pliki zostają w stan/poprzednia-wersja,
 folder stan/ i .venv zostają nietknięte, a własne logo i bohater (zmienione pliki w img/) nie są nadpisywane.
 """
@@ -45,6 +45,8 @@ def _suma(b: bytes) -> str:
 
 
 def _wydanie(katalog: str) -> dict:
+    if os.path.exists(os.path.join(katalog, ".git")):
+        return {}
     try:
         with open(os.path.join(katalog, "wersja.json"), encoding="utf-8") as f:
             d = json.load(f)
@@ -177,5 +179,7 @@ def uruchom_ponownie() -> None:
     """Ten sam proces z nowym kodem, więc okno start.command działa dalej."""
     def ponow():
         time.sleep(0.7)
+        if os.environ.get("PANEL_NADZORCA"):        # panel z instalatora: nowy proces uruchamia uruchom.py
+            os._exit(75)
         os.execv(sys.executable, [sys.executable, os.path.join(KATALOG, "serwer.py")] + sys.argv[1:])
     threading.Thread(target=ponow, daemon=True).start()
