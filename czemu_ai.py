@@ -31,9 +31,10 @@ def dalej(dane: dict) -> dict:
     kroki = [(t(k.get("p"), 200) or "Dlaczego?", t(k.get("o"), 400)) for k in (dane.get("czemu") or [])[:ILE] if isinstance(k, dict)]
     kroki = [k for k in kroki if k[1]]
     wejscie = "<<<\nPROBLEM: " + problem + "\n" + "\n".join(str(i + 1) + ". " + p + "\n   ODPOWIEDŹ: " + o for i, (p, o) in enumerate(kroki)) + "\n>>>\n"
-    wejscie += "To była piąta odpowiedź, więc koniec: true." if len(kroki) >= ILE else "Odpowiedzi do tej pory: " + str(len(kroki)) + "."
+    znana = len(kroki) >= ILE or (bool(dane.get("koniec")) and len(kroki) >= 2)      # organizator sam oznaczył przyczynę albo skończyły się pytania
+    wejscie += "Ostatnia konkretna odpowiedź jest przyczyną, więc koniec: true." if znana else "Odpowiedzi do tej pory: " + str(len(kroki)) + "."
     w = ai.uruchom(SYSTEM, wejscie, SCHEMAT, timeout=90, model_zadania="sonnet", zadanie="5 razy dlaczego")
-    koniec = len(kroki) >= ILE or (bool(w.get("koniec")) and len(kroki) >= 2)
+    koniec = znana or (bool(w.get("koniec")) and len(kroki) >= 2)
     pytanie, zmiana = t(w.get("pytanie"), 160), t(w.get("zmiana"), 200)
     if (koniec and not zmiana) or (not koniec and not pytanie):
         raise ai.BladAI("Nie udało się zadać pytania. Spróbuj jeszcze raz.")

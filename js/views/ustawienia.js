@@ -19,7 +19,9 @@ PC.widoki.ustawienia = (function () {
       '<div class="karta us-dane"><div><h2>Dane panelu</h2><p class="opis" id="us-kopia">' + kopiaHTML(PC.kopia.stan()) + '</p></div>' +
       '<button class="btn" id="eksport">Pobierz kopię</button>' +
       '<button class="btn" id="import">Wczytaj kopię</button>' +
-      '<button class="btn btn--gro" id="wyczysc">Wyczyść wszystko</button></div>';
+      '<button class="btn btn--gro" id="wyczysc">Wyczyść wszystko</button></div>' +
+      '<div class="karta us-dane" id="us-wersja" hidden></div>';
+    PC.aktualizacja.rysuj();
     PC.podpiecia.render(root.querySelector('#podpiecia'), (params || {}).karta);
     PC.kopia.nasluchuj((k) => { const el = document.querySelector('#us-kopia'); if (el) el.innerHTML = kopiaHTML(k); });
 

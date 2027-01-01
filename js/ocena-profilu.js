@@ -151,10 +151,9 @@ PC.ocenaProfilu = (function () {
     if (jev.podpiety === false) h += '<p class="opis"><a href="#/ustawienia">Podepnij JEV</a>, żeby ocenić szczegółowość.</p>';
     else if (jev.stan === 'ocenia') h += '<p class="opis">JEV ocenia…</p>';
     else if (jev.blad) h += '<p class="profil__blad">' + u.esc(jev.blad) + ' <button type="button" class="btn btn--maly" id="pr-ocen">Oceń ponownie</button></p>';
-    if (w.brak.length || zle.length || hist.length) {
+    if (zle.length || hist.length) {
       h += '<div class="ocena__lista">' +
         hist.map((x) => '<div>' + u.znacznik('uzupełnij', 'bursztyn') + ' ' + doPola(x[0]) + ': ' + x[1] + ' ' + u.odmiana(x[1], 'rzecz', 'rzeczy', 'rzeczy') + ' do dopisania</div>').join('') +
-        (w.brak.length ? '<div>' + u.znacznik('uzupełnij', 'bursztyn') + ' ' + w.brak.map((k) => doPola(k)).join(', ') + '</div>' : '') +
         zle.map((x) => '<div>' + u.znacznik(x.uzupelnij ? 'uzupełnij' : x.niepewne ? 'sprawdź' : x.jev ? 'brak' : 'popraw', x.niepewne || x.uzupelnij ? 'bursztyn' : 'czerwony') + ' ' + doPola(x.k) + ': ' + u.esc(x.tekst) +
           (x.cytat ? ' <em>„' + u.esc(x.cytat) + '”</em>' : '') + '</div>').join('') + '</div>';
     }

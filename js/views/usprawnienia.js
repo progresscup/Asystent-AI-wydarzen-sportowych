@@ -1,6 +1,6 @@
 /* Widok: Usprawnienia - co nie zadziałało w tej edycji, dlaczego i co zmienić na kolejne.
    Przyczyny szuka się metodą „5 razy dlaczego”: `czemu` to lista {p: pytanie, o: odpowiedź},
-   a ostatnia odpowiedź jest przyczyną. Pytania może zadawać AI (czemu_ai.py), odpowiada organizator.
+   a ostatnia odpowiedź jest przyczyną, gdy organizator albo AI zakończy analizę (`koniec`). Pytania może zadawać AI (czemu_ai.py), odpowiada organizator.
    Punkty niezałatwione przechodzą na widok następnych turniejów, aż ktoś je odhaczy. */
 
 window.PC = window.PC || {};
@@ -19,7 +19,8 @@ PC.widoki.usprawnienia = (function () {
 
   /* usprawnienie wynika z przyczyny, więc bez analizy nie widać go nigdzie, także wpisanego dawniej (tekst zostaje w danych).
      poAI: AI zakończyło analizę, choć część odpowiedzi to „nie wiem” */
-  const poAnalizie = (x) => !!(przyczyna(x) || (x.poAI && kroki(x).length > 1));
+  const poAnalizie = (x) => (przyczyna(x) || (x.poAI && kroki(x).length > 1)) &&
+    (kroki(x).length >= ILE || !!(x.koniec === undefined ? x.poAI || String(x.zmiana || '').trim() : x.koniec));
   const zmiana = (x) => (poAnalizie(x) ? String(x.zmiana || '').trim() : '');
 
   function wiersz(x) {
@@ -32,6 +33,7 @@ PC.widoki.usprawnienia = (function () {
   /* odpowiedzi i jedno puste pole na następne „dlaczego” */
   function lancuch(x) {
     const l = (Array.isArray(x.czemu) ? x.czemu : []).slice(0, ILE), k = l.filter((y, i) => String(y.o || '').trim() || (y.p && i === l.length - 1));
+    if (poAnalizie(x)) return k.filter((y) => String(y.o || '').trim());
     return k.length < ILE && (!k.length || String(k[k.length - 1].o || '').trim()) ? k.concat({ p: '', o: '' }) : k;
   }
   /* Pod odpowiedzią: komentarz AI, oparty na sprawdzeniach JEV, których nie widać. Zostaje w x.oceny pod kluczem z pytania i odpowiedzi;
@@ -72,10 +74,17 @@ PC.widoki.usprawnienia = (function () {
       .then(() => { ocenia[id] = ocenia[id].filter((z) => !ktore.some((i) => k[i] === z)); pokaz(); });
   }
 
+  /* przed zaznaczeniem przyczyny: pytanie AI i zaznaczenie; po nim: propozycja i powrót do pytań */
+  function guziki(x) {
+    const po = poAnalizie(x), b = (atr, t) => '<button class="btn btn--maly" ' + atr + '>' + t + '</button>';
+    return '<div class="us__guziki">' + (mysli.has(x.id) ? b('data-us-ai disabled', 'Myślę…') : b('data-us-ai', po ? 'Zaproponuj usprawnienie' : 'Zapytaj z AI')) +
+      (po ? (kroki(x).length < ILE ? b('data-us-koniec="0"', 'Pytaj dalej') : '') : b('data-us-koniec="1"' + (przyczyna(x) ? '' : ' hidden'), 'To jest przyczyna')) + '</div>';
+  }
+
   function czemuHTML(x) {
     const u = U(), l = lancuch(x);
     return l.map((k, i) => '<label class="us__krok"><i>' + (i + 1) + '</i><span data-us-pyt>' + u.esc(k.p || 'Dlaczego?') + '</span><textarea rows="1" data-us-czemu="' + i + '" aria-label="' + u.esc(k.p || 'Dlaczego?') + '">' + u.esc(k.o || '') + '</textarea><em>Przyczyna</em></label><div class="us__ocena" data-us-ocena="' + i + '">' + ocenaHTML(x, k) + '</div>').join('') +
-      '<button class="btn btn--maly" data-us-ai' + (mysli.has(x.id) ? ' disabled>Myślę…' : kroki(x).length >= ILE ? '>Zaproponuj usprawnienie' : '>Zapytaj z AI') + '</button>';
+      guziki(x);
   }
 
   function dawny(x, t) {
@@ -129,17 +138,25 @@ PC.widoki.usprawnienia = (function () {
         box.innerHTML = czemuHTML(rek());
         let l = lancuch(rek());
         const pola = Array.from(box.querySelectorAll('[data-us-czemu]')), ai = box.querySelector('[data-us-ai]');
-        const zapisz = () => s.aktualizujCicho('usprawnienia', id, { czemu: l.map((k) => Object.assign({}, k)) });
-        const oznacz = () => { const k = ostatni(l); pola.forEach((el, i) => el.parentNode.classList.toggle('is-przyczyna', !!k && l[i] === k)); pokazZmiane(); };
-        let wciska = false; ai.onpointerdown = () => { wciska = true; }; ai.onpointerleave = () => { wciska = false; };
+        const zapisz = () => s.aktualizujCicho('usprawnienia', id, { czemu: l.map((k) => Object.assign({}, k)), koniec: rek().koniec === undefined ? !!poAnalizie(rek()) : rek().koniec });
+        const oznacz = () => { const k = poAnalizie(rek()) && ostatni(l); pola.forEach((el, i) => el.parentNode.classList.toggle('is-przyczyna', !!k && l[i] === k)); const g = box.querySelector('[data-us-koniec="1"]'); if (g) g.hidden = !ostatni(l); pokazZmiane(); };
+        let wciska = false;
+        box.querySelectorAll('.us__guziki button').forEach((b) => { b.onpointerdown = () => { wciska = true; }; b.onpointerleave = () => { wciska = false; }; });
+        const kon = box.querySelector('[data-us-koniec]');
+        if (kon) kon.onclick = () => {
+          const tak = kon.getAttribute('data-us-koniec') === '1';
+          s.aktualizujCicho('usprawnienia', id, tak ? { koniec: true } : { koniec: false, poAI: false });
+          rysujCzemu(tak ? undefined : kroki(rek()).length);
+          if (tak && !w.querySelector('.us__pole--zmiana').hidden) w.querySelector('[data-us=zmiana]').focus();
+        };
         oznacz();
         pola.forEach((el, i) => {
           wysokosc(el);
           el.oninput = () => { l[i] = Object.assign({}, l[i], { o: el.value }); zapisz(); wysokosc(el); oznacz(); pokazOceny(); };
           /* po odpowiedzi od razu otwiera się następne „dlaczego” */
-          el.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (el.value.trim() && i === l.length - 1 && l.length < ILE) rysujCzemu(i + 1); else (pola[i + 1] || w.querySelector('[data-us=zmiana]')).focus(); } };
+          el.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (el.value.trim() && i === l.length - 1 && l.length < ILE && !poAnalizie(rek())) rysujCzemu(i + 1); else (pola[i + 1] || w.querySelector('[data-us=zmiana]')).focus(); } };
           el.onblur = () => { if (el.value.trim()) poPuszczeniu(sprawdzOdp); };
-          el.onchange = () => setTimeout(() => { if (!document.body.contains(el)) return; const f = document.activeElement, n = pola.indexOf(f); if (f !== ai && !wciska) rysujCzemu(n === -1 ? undefined : n); }, 0);
+          el.onchange = () => setTimeout(() => { if (!document.body.contains(el)) return; const f = document.activeElement, n = pola.indexOf(f); if (f !== ai && f !== kon && !wciska) rysujCzemu(n === -1 ? undefined : n); }, 0);
         });
         if (fokus !== undefined) { const el = box.querySelector('[data-us-czemu="' + fokus + '"]'); if (el) el.focus(); }
         ai.onclick = () => {
@@ -147,13 +164,13 @@ PC.widoki.usprawnienia = (function () {
           if (!String(x.problem || '').trim()) { u.toast('Najpierw wpisz, co nie zadziałało.'); w.querySelector('[data-us=problem]').focus(); return; }
           const przed = kroki(x);
           mysli.add(id); ai.disabled = true; ai.textContent = 'Myślę…';
-          fetch('/api/czemu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ problem: x.problem, czemu: przed }) }).then((r) => r.json()).then((d) => {
+          fetch('/api/czemu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ problem: x.problem, czemu: przed, koniec: !!poAnalizie(x) }) }).then((r) => r.json()).then((d) => {
             mysli.delete(id);
             if (!d.ok) throw new Error(d.blad || 'AI nie odpowiedziało.');
             const y = rek();
             if (!y || JSON.stringify(kroki(y)) !== JSON.stringify(przed)) { if (y && document.body.contains(w)) rysujCzemu(); return; }
             if (d.koniec) {
-              s.aktualizujCicho('usprawnienia', id, { poAI: true });
+              s.aktualizujCicho('usprawnienia', id, { poAI: true, koniec: true });
               const z = w.querySelector('[data-us=zmiana]');
               if (!String(y.zmiana || '').trim()) { s.aktualizujCicho('usprawnienia', id, { zmiana: d.zmiana }); if (z) { z.value = d.zmiana; wysokosc(z); } }
               else if (String(y.zmiana).trim() !== d.zmiana) s.aktualizujCicho('usprawnienia', id, { propozycja: d.zmiana });

@@ -1,5 +1,5 @@
 /* Model AI w menu: kto odpowiada w panelu (Claude Code albo Codex, oba przez program na tym
-   komputerze, na subskrypcji użytkownika), który model i z jaką mocą. Stan z GET /api/ai (ai.py),
+   komputerze, na subskrypcji użytkownika, albo własny model pod adresem z Ustawień), który model i z jaką mocą. Stan z GET /api/ai (ai.py),
    zmiana idzie POST /api/ai i działa od następnego wywołania: pisma, pola profilu, nabory i magazyn.
 */
 (() => {
@@ -36,9 +36,21 @@
           <span class="aim__e">${MOC[u[d].moc]}</span></div>
       </div>`;
     }).join("");
-    el.innerHTML = `<div class="aim__g">Model AI</div>${bloki}
+    el.innerHTML = `<div class="aim__g">Model AI</div>${bloki}${wlasny(u, konto.wlasny || {})}
       ${u.dostawca === "codex" ? `<p class="aim__info">Przy Codex treść pisma idzie do OpenAI.</p>` : ""}
       ${blad ? `<p class="aim__info"><span class="zle">${esc(blad)}</span></p>` : ""}`;
+  }
+
+  /* własny model: bez mocy, a niepodpięty prowadzi do Ustawień, gdzie wpisuje się adres */
+  function wlasny(u, k) {
+    if (!u.wlasny) return "";
+    const dziala = k.jest && k.zalogowany, on = u.dostawca === "wlasny", lista = (S.modele.wlasny || []).slice(), m = u.wlasny.model;
+    if (m && !lista.some(x => x.id === m)) lista.unshift({ id: m, nazwa: m });
+    return `<div class="aim__b${on ? " aim__b--on" : ""}">
+        <button type="button" class="aim__w" ${dziala ? 'data-aim-d="wlasny"' : "data-aim-ustaw"} aria-pressed="${on}" title="${esc(k.opis || "")}">Własny</button>
+        ${dziala ? `<select class="aim__m" data-aim-model="wlasny" aria-label="Własny model">${lista.map((x, i) => `<option value="${esc(x.id)}"${(m ? x.id === m : !i) ? " selected" : ""}>${esc(x.nazwa)}</option>`).join("")}</select>`
+        : `<button type="button" class="aim__u" data-aim-ustaw>${k.jest ? "Nie odpowiada" : "Podepnij"}</button>`}
+      </div>`;
   }
 
   async function wczytaj() {
@@ -66,6 +78,7 @@
   }
 
   el.addEventListener("click", e => {
+    if (e.target.closest("[data-aim-ustaw]")) { location.hash = "#/ustawienia"; return; }
     const b = e.target.closest("[data-aim-d]");
     if (b && S && S.ustawienia.dostawca !== b.dataset.aimD) zapisz({ dostawca: b.dataset.aimD });
   });
@@ -80,6 +93,7 @@
     if (r && S) { const t = MOC[S.poziomy[r.dataset.aimMoc][+r.value]]; r.nextElementSibling.textContent = t; r.setAttribute("aria-valuetext", t); }
   });
 
+  PC.odswiezModelAI = wczytaj;
   wczytaj();
   setInterval(wczytaj, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wczytaj(); });

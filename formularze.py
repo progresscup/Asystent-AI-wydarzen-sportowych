@@ -2,8 +2,8 @@
 """Formularze zgłoszeniowe w Formularzach Google na koncie organizatora.
 
 Panel działa na jednym komputerze, a trener wypełnia formularz u siebie, dlatego formularz stoi w Google. Użytkownik raz wkleja
-w Google Apps Script gotowy skrypt z panelu i wdraża go jako aplikację internetową. Potem panel sam tworzy formularze,
-poprawia pytania i pobiera odpowiedzi. Skrypt przyjmuje tylko polecenia z hasłem, które panel wylosował.
+w Google Apps Script gotowy skrypt z panelu i wdraża go jako aplikację internetową. Potem panel zakłada formularz
+z gotowymi pytaniami, organizator zmienia go już w Google, a panel czyta stamtąd aktualne pytania i odpowiedzi. Skrypt przyjmuje tylko polecenia z hasłem, które panel wylosował.
 Adres skryptu i hasło leżą w stan/formularze.json (plik tylko dla właściciela, poza gitem). Odpowiedzi idą prosto do przeglądarki.
 """
 
@@ -42,34 +42,28 @@ function doPost(e) {
 }
 
 function zapisz(d) {
-  var f = d.id ? FormApp.openById(d.id) : FormApp.create(d.tytul), numery = {}, zostaja = {};
+  var f = FormApp.create(d.tytul), numery = {};
   f.setTitle(d.tytul).setDescription(d.opis || '').setConfirmationMessage(d.koniec || 'Dziękujemy za zgłoszenie.');
-  d.pola.forEach(function (p, i) {
-    var x = p.item ? f.getItemById(Number(p.item)) : null;
-    if (!x) {
-      x = p.typ === 'akapit' ? f.addParagraphTextItem() : p.typ === 'wybor' ? f.addMultipleChoiceItem() : p.typ === 'lista' ? f.addListItem()
-        : p.typ === 'wiele' || p.typ === 'zgoda' ? f.addCheckboxItem() : p.typ === 'data' ? f.addDateItem() : f.addTextItem();
-    } else x = x.getType() === FormApp.ItemType.PARAGRAPH_TEXT ? x.asParagraphTextItem() : x.getType() === FormApp.ItemType.MULTIPLE_CHOICE ? x.asMultipleChoiceItem()
-        : x.getType() === FormApp.ItemType.LIST ? x.asListItem() : x.getType() === FormApp.ItemType.CHECKBOX ? x.asCheckboxItem()
-        : x.getType() === FormApp.ItemType.DATE ? x.asDateItem() : x.asTextItem();
+  d.pola.forEach(function (p) {
+    var x = p.typ === 'akapit' ? f.addParagraphTextItem() : p.typ === 'wybor' ? f.addMultipleChoiceItem() : p.typ === 'lista' ? f.addListItem()
+      : p.typ === 'wiele' || p.typ === 'zgoda' ? f.addCheckboxItem() : p.typ === 'data' ? f.addDateItem() : f.addTextItem();
     x.setTitle(p.etykieta).setHelpText(p.podpowiedz || '').setRequired(!!p.wymagane);
     if (p.typ === 'wybor' || p.typ === 'wiele' || p.typ === 'lista') x.setChoiceValues(p.opcje);
     if (p.typ === 'zgoda') x.setChoiceValues(['Tak']);
     if (p.typ === 'liczba') x.setValidation(FormApp.createTextValidation().requireWholeNumber().setHelpText('Wpisz liczbę.').build());
     if (p.typ === 'email') x.setValidation(FormApp.createTextValidation().requireTextIsEmail().setHelpText('Wpisz adres e-mail.').build());
     numery[p.id] = String(x.getId());
-    zostaja[numery[p.id]] = true;
-    f.moveItem(x.getIndex(), i);
   });
-  f.getItems().forEach(function (x) { if (!zostaja[String(x.getId())]) f.deleteItem(x); });
   if (f.setPublished) f.setPublished(true);
   return { ok: true, id: f.getId(), link: f.getPublishedUrl(), edycja: f.getEditUrl(), pola: numery };
 }
 
 function odpowiedzi(d) {
-  var znane = {};
+  var znane = {}, f = FormApp.openById(d.id), bez = [FormApp.ItemType.PAGE_BREAK, FormApp.ItemType.SECTION_HEADER, FormApp.ItemType.IMAGE, FormApp.ItemType.VIDEO];
   (d.znane || []).forEach(function (x) { znane[x] = true; });
-  return { ok: true, odpowiedzi: FormApp.openById(d.id).getResponses().filter(function (r) { return !znane[r.getId()]; }).map(function (r) {
+  return { ok: true, tytul: f.getTitle(), otwarty: f.isAcceptingResponses(),
+    pytania: f.getItems().filter(function (x) { return bez.indexOf(x.getType()) < 0; }).map(function (x) { return { item: String(x.getId()), etykieta: x.getTitle() }; }),
+    odpowiedzi: f.getResponses().filter(function (r) { return !znane[r.getId()]; }).map(function (r) {
     var o = {};
     r.getItemResponses().forEach(function (x) { var v = x.getResponse(); o[String(x.getItem().getId())] = Array.isArray(v) ? v.join(', ') : String(v); });
     return { id: r.getId(), kiedy: r.getTimestamp().toISOString(), dane: o };
@@ -174,7 +168,7 @@ def _id(x) -> str:
 
 
 def zapisz(dane: dict) -> dict:
-    """Tworzy formularz albo poprawia istniejący. Pytania z numerem zostają te same, więc zebrane odpowiedzi nie giną."""
+    """Zakłada formularz w Google. Późniejsze zmiany organizator robi już tam."""
     pola = []
     for p in (dane.get("pola") or [])[:60]:
         typ, etykieta = p.get("typ"), " ".join(str(p.get("etykieta") or "").split())[:300]
@@ -183,17 +177,19 @@ def zapisz(dane: dict) -> dict:
             raise BladAI("Każde pytanie musi mieć treść.")
         if typ in ("wybor", "wiele", "lista") and not opcje:
             raise BladAI("Pytanie „" + etykieta[:60] + "” nie ma odpowiedzi do wyboru.")
-        pola.append({"id": str(p.get("id"))[:40], "item": str(p.get("item") or "")[:20], "typ": typ, "etykieta": etykieta, "podpowiedz": str(p.get("podpowiedz") or "")[:500],
+        pola.append({"id": str(p.get("id"))[:40], "typ": typ, "etykieta": etykieta, "podpowiedz": str(p.get("podpowiedz") or "")[:500],
                      "wymagane": bool(p.get("wymagane")), "opcje": opcje})
     tytul = " ".join(str(dane.get("tytul") or "").split())[:200]
     if not tytul or not pola:
         raise BladAI("Formularz potrzebuje tytułu i co najmniej jednego pytania.")
-    w = _wolaj(_konfig(), {"akcja": "zapisz", "id": _id(dane.get("id")), "tytul": tytul, "opis": str(dane.get("opis") or "")[:3000], "koniec": str(dane.get("koniec") or "")[:500], "pola": pola})
+    w = _wolaj(_konfig(), {"akcja": "zapisz", "tytul": tytul, "opis": str(dane.get("opis") or "")[:3000], "koniec": str(dane.get("koniec") or "")[:500], "pola": pola})
     return {k: w.get(k) for k in ("id", "link", "edycja", "pola")}
 
 
 def odpowiedzi(dane: dict) -> dict:
-    return {"odpowiedzi": _wolaj(_konfig(), {"akcja": "odpowiedzi", "id": _id(dane.get("id")), "znane": [str(x) for x in dane.get("znane") or []][:5000]}).get("odpowiedzi") or []}
+    """Nowe odpowiedzi razem z aktualnymi pytaniami i tytułem, bo formularz mógł się zmienić w Google."""
+    w = _wolaj(_konfig(), {"akcja": "odpowiedzi", "id": _id(dane.get("id")), "znane": [str(x) for x in dane.get("znane") or []][:5000]})
+    return {"odpowiedzi": w.get("odpowiedzi") or [], "pytania": w.get("pytania"), "tytul": w.get("tytul"), "otwarty": w.get("otwarty")}
 
 
 def przyjmuj(dane: dict) -> dict:

@@ -2,7 +2,7 @@
 """Wgrane pismo rozłożone na okna do wypełnienia.
 
 Organizator wgrywa wniosek, formularz albo wzór pisma (PDF, DOCX, TXT). Serwer:
-1. czyta plik: PDF przez PyMuPDF (linie z położeniem na stronie albo pola formularza AcroForm),
+1. czyta plik: PDF przez pdfy.py (linie z położeniem na stronie albo pola formularza AcroForm),
    DOCX przez python-docx (akapity i komórki tabel), TXT linia po linii;
 2. rozkłada go na pola: PDF z formularzem ma pola gotowe, w pozostałych model z bloku Model AI
    wskazuje miejsca do wpisania (etykieta, linia, wzorzec typu „........”);
@@ -29,6 +29,7 @@ import uuid
 
 import org
 import ai
+import pdfy
 from kroje import _krój, kroje_pdf
 
 KATALOG = os.path.dirname(os.path.abspath(__file__))
@@ -76,39 +77,33 @@ def _linie_pdf(dok) -> list:
     """[{id, strona, tekst, bbox}] z każdej strony, w kolejności czytania."""
     wynik = []
     for nr, strona in enumerate(dok):
-        for blok in strona.get_text("dict").get("blocks", []):
-            for linia in blok.get("lines", []):
-                tekst = "".join(s.get("text", "") for s in linia.get("spans", [])).rstrip()
-                if tekst.strip():
-                    rozmiar = max((s.get("size", 10) for s in linia.get("spans", [])), default=10)
-                    wynik.append({"id": "s%dl%d" % (nr + 1, len(wynik) + 1), "strona": nr, "tekst": tekst,
-                                  "bbox": list(linia["bbox"]), "rozmiar": round(rozmiar, 1)})
+        for l in strona.linie():
+            wynik.append({"id": "s%dl%d" % (nr + 1, len(wynik) + 1), "strona": nr, "tekst": l["tekst"].rstrip(),
+                          "bbox": l["bbox"], "rozmiar": round(l["rozmiar"], 1)})
     return wynik
 
 
 def _pola_formularza(dok) -> list:
     pola = []
     for nr, strona in enumerate(dok):
-        for w in strona.widgets() or []:
-            typ = "wybor" if w.field_type in (2, 5) else "tekst"
-            if w.field_type not in (2, 3, 4, 5, 7):
+        for w in strona.pola():
+            typ = "wybor" if w.rodzaj in ("kratka", "kolko") else "tekst"
+            if w.rodzaj not in ("kratka", "kolko", "lista", "tekst"):
                 continue
-            etykieta = (w.field_label or "").strip() or _etykieta_obok(strona, w.rect) or w.field_name
+            etykieta = w.podpowiedz.strip() or _etykieta_obok(strona, w.rect) or w.nazwa
             pola.append({"id": "f%d" % (len(pola) + 1), "etykieta": etykieta[:160], "opis": "", "typ": typ,
-                         "strona": nr, "widget": w.field_name, "rect": list(w.rect),
-                         "wielolinijkowe": w.field_type == 7 and bool(w.field_flags & 4096)})
-            if w.field_type in (3, 4):                    # lista rozwijana albo lista w PDF
-                opcje = [str(o[-1] if isinstance(o, (list, tuple)) else o).strip() for o in w.choice_values or []]
-                pola[-1]["opcje"] = [o for o in opcje if o]
+                         "strona": nr, "widget": w.nazwa, "rect": list(w.rect),
+                         "wielolinijkowe": w.wielolinijkowe})
+            if w.rodzaj == "lista":                       # lista rozwijana albo lista w PDF
+                pola[-1]["opcje"] = w.opcje
     return pola
 
 
 def _etykieta_obok(strona, rect) -> str:
     """Tekst tuż na lewo albo tuż nad polem formularza."""
-    import fitz
-    for obszar in (fitz.Rect(max(0, rect.x0 - 220), rect.y0 - 2, rect.x0, rect.y1 + 2),
-                   fitz.Rect(rect.x0 - 4, max(0, rect.y0 - 16), rect.x1, rect.y0)):
-        t = strona.get_text("text", clip=obszar).strip().replace("\n", " ")
+    for obszar in (pdfy.Prostokat(max(0, rect.x0 - 220), rect.y0 - 2, rect.x0, rect.y1 + 2),
+                   pdfy.Prostokat(rect.x0 - 4, max(0, rect.y0 - 16), rect.x1, rect.y0)):
+        t = strona.tekst(obszar).strip().replace("\n", " ")
         if t:
             return t[-120:]
     return ""
@@ -184,16 +179,15 @@ def _tabele(m: dict, sciezka: str) -> None:
         return
     linie, znalezione = m.get("linie") or [], []        # znalezione: (id linii w wierszach, tytuł, wiersze)
     if m["typ"] == "pdf":
-        import fitz
-        for nr, strona in enumerate(fitz.open(sciezka)):
-            for t in strona.find_tables().tables:
-                wiersze = [[{"x0": k[0], "x1": k[2], "tekst": x or "", "rect": list(k), "strona": nr}
-                            for k, x in zip(r.cells, tx) if k and k[2] - k[0] > 14 and k[3] - k[1] > 9] for r, tx in zip(t.rows, t.extract())]
+        for nr, strona in enumerate(pdfy.Dokument(sciezka)):
+            for t in strona.tabele():
+                wiersze = [[{"x0": k[0], "x1": k[2], "tekst": x, "rect": list(k), "strona": nr}
+                            for k, x in r if k and k[2] - k[0] > 14 and k[3] - k[1] > 9] for r in t["wiersze"]]
                 tytul, dane = _wiersze_tabeli(wiersze)
                 for w in dane:
                     y0, y1 = min(k["rect"][1] for k in w[3]), max(k["rect"][3] for k in w[3])
                     w[3][:] = [l["id"] for l in linie if l["strona"] == nr and y0 < (l["bbox"][1] + l["bbox"][3]) / 2 < y1
-                               and t.bbox[0] - 2 < (l["bbox"][0] + l["bbox"][2]) / 2 < t.bbox[2] + 2]
+                               and t["bbox"][0] - 2 < (l["bbox"][0] + l["bbox"][2]) / 2 < t["bbox"][2] + 2]
                 znalezione.append((tytul, dane))
     else:
         import docx
@@ -481,9 +475,10 @@ def wgraj(dane: dict) -> dict:
             "gotowe": str((dane or {}).get("gotowe") or "")[:12000]}      # pismo napisane wcześniej w panelu, źródło opisów
     try:
         if roz == ".pdf":
-            import fitz
-            dok = fitz.open(sciezka)
-            meta["strony"] = dok.page_count
+            dok = pdfy.Dokument(sciezka)
+            if dok.haslo:
+                raise BladPisma("Ten PDF jest zabezpieczony hasłem.")
+            meta["strony"] = len(dok)
             pola = _pola_formularza(dok)
             meta["linie"] = _linie_pdf(dok)
             if pola:
@@ -797,6 +792,7 @@ def _krotkie(m: dict, pola: list, obecne: dict, kontekst: dict, po_id: dict) -> 
 # ------------------------------------------------------------------ podgląd i PDF
 
 WYKROPKOWANIE = "._…"
+ATRAMENT = (0, 0, 0.45)               # granat wpisów
 WCIECIE_PDF = "\xa0" * 8              # wpis nanoszony na gotowy PDF: wcięcie akapitu z twardych spacji
 
 
@@ -841,14 +837,7 @@ def _kropki(t: str) -> bool:
 
 
 def _szerokosc(t: str) -> float:
-    import fitz
-    global _FONT
-    if _FONT is None:
-        _FONT = fitz.Font(fontfile=_krój())
-    return _FONT.text_length(t, fontsize=10)
-
-
-_FONT = None
+    return pdfy.Kroj(_krój()).szerokosc(t, 10)
 
 
 def _reszta_kropek(v: str, kropki: str) -> str:
@@ -1044,28 +1033,25 @@ def _oznacz(akapit, a: int, b: int, jak: str) -> None:
             srodek.font.underline = True
 
 
-def _wpisz_komorke(strona, rect, v: str, kroj: str) -> None:
+def _wpisz_komorke(strona, rect, v: str, kroj) -> None:
     """Wpis w komórce tabeli: jedna linia na środku wysokości, dłuższy tekst łamie się i maleje."""
-    import fitz
-    r, font, kolor = fitz.Rect(rect) + (4, 1, -3, -1), fitz.Font(fontfile=kroj), (0, 0, 0.45)
+    r = pdfy.Prostokat(*rect).odsun(4, 1, -3, -1)
     for rozm in (10, 9, 8):
-        if "\n" not in v and font.text_length(v, fontsize=rozm) <= r.width:
-            strona.insert_text((r.x0, (r.y0 + r.y1) / 2 + rozm * 0.35), v, fontsize=rozm, fontname="pl", fontfile=kroj, color=kolor)
+        if "\n" not in v and kroj.szerokosc(v, rozm) <= r.width:
+            strona.napis(r.x0, (r.y0 + r.y1) / 2 + rozm * 0.35, v, rozm, kroj, ATRAMENT)
             return
     for rozm in (9, 8, 7, 6, 5, 4, 3):
-        if strona.insert_textbox(r, v, fontsize=rozm, lineheight=1.1, fontname="pl", fontfile=kroj, color=kolor) >= 0:
+        if strona.akapit(r, v, rozm, kroj, ATRAMENT, 1.1):
             return
 
 
-def _wpisz_na_liniach(strona, wiersze: list, v: str, rozm: float, kroj: str) -> bool:
+def _wpisz_na_liniach(strona, wiersze: list, v: str, rozm: float, kroj) -> bool:
     """Rozkłada wpis na kolejne wykropkowane linie, słowo po słowie. Fałsz, gdy nie mieści się nawet małym pismem."""
-    import fitz
-    font = fitz.Font(fontfile=kroj)
     while rozm >= 7:
         ulozone, slowa = [], [s for t, wciety in _akapity_wpisu(v) for s in ([WCIECIE_PDF + t.split()[0]] + t.split()[1:] if wciety else t.split()) + ["\n"]][:-1]
         for x0, _, x1, _ in wiersze:
             t = ""
-            while slowa and slowa[0] != "\n" and font.text_length((t + " " + slowa[0]).strip(" "), fontsize=rozm) <= x1 - x0 - 3:
+            while slowa and slowa[0] != "\n" and kroj.szerokosc((t + " " + slowa[0]).strip(" "), rozm) <= x1 - x0 - 3:
                 t = (t + " " + slowa.pop(0)).strip(" ")
             if slowa and slowa[0] == "\n":
                 slowa.pop(0)
@@ -1073,7 +1059,7 @@ def _wpisz_na_liniach(strona, wiersze: list, v: str, rozm: float, kroj: str) -> 
         if not slowa:
             for t, (x0, y0, _, y1) in zip(ulozone, wiersze):
                 if t:
-                    strona.insert_text((x0 + 1, y1 - (y1 - y0) * 0.22 - 2.5), t, fontsize=rozm, fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+                    strona.napis(x0 + 1, y1 - (y1 - y0) * 0.22 - 2.5, t, rozm, kroj, ATRAMENT)
             return True
         rozm -= 0.5
     return False
@@ -1081,40 +1067,48 @@ def _wpisz_na_liniach(strona, wiersze: list, v: str, rozm: float, kroj: str) -> 
 
 def _znaki_linii(strona, l: dict) -> list:
     """Prostokąty kolejnych znaków linii, w tej samej kolejności co jej tekst."""
-    for blok in strona.get_text("rawdict").get("blocks", []):
-        for linia in blok.get("lines", []):
-            if max(abs(x - y) for x, y in zip(linia["bbox"], l["bbox"])) < 0.5:
-                return [z["bbox"] for s in linia.get("spans", []) for z in s.get("chars", [])]
-    return []
+    x0, y0, x1, y1 = l["bbox"]
+    obok = [(c, k) for w in strona.linie() for c, k in zip(w["tekst"], w["znaki"])
+            if not c.isspace() and y0 < (k[1] + k[3]) / 2 < y1 and x0 - 2 < (k[0] + k[2]) / 2 < x1 + 2]
+    od = "".join(c for c, _ in obok).find("".join(l["tekst"].split()))      # odstępy każdy program zapisuje inaczej
+    if od < 0:
+        return []
+    wynik = []
+    for c in l["tekst"]:
+        if c.isspace():
+            lewy = wynik[-1][2] if wynik else x0
+            wynik.append([lewy, y0, max(lewy, obok[od][1][0]) if od < len(obok) else x1, y1])
+        else:
+            wynik.append(obok[od][1])
+            od += 1
+    return wynik
 
 
 def _wpisz_pdf(m: dict, wartosci: dict):
-    import fitz
-    dok = fitz.open(os.path.join(_folder(m["id"]), "oryginal.pdf"))
-    kroj = _krój()
+    dok = pdfy.Dokument(os.path.join(_folder(m["id"]), "oryginal.pdf"))
+    kroj = pdfy.Kroj(_krój())
     if m.get("rodzaj") != "formularz":
         m, wartosci = _dalsze_linie(m, wartosci)
     if m.get("rodzaj") == "formularz":
         for p in m["pola"]:
             v = str(wartosci.get(p["id"]) or "")
             strona = dok[p["strona"]]
-            for w in [w for w in strona.widgets() or [] if w.field_name == p["widget"]]:
+            for w in [w for w in strona.pola() if w.nazwa == p["widget"]]:
                 if p["typ"] == "wybor":
-                    w.field_value = w.on_state() if v.strip().lower() in ("tak", "x", "1", "true", w.on_state().lower() if w.on_state() else "") else "Off"
-                    w.update()
+                    if max(abs(a - b) for a, b in zip(w.rect, p["rect"])) < 1:      # odpowiedzi do wyboru mają wspólną nazwę
+                        w.zaznacz(v.strip().lower() in ("tak", "x", "1", "true", w.zaznaczony_stan.lower()))
                 else:
                     # pole formularza bez polskich glifów w kroju: tekst nanosimy na wierzch, pole zostaje puste
-                    r = fitz.Rect(w.rect)
+                    r = w.rect
                     if p.get("opcje"):
                         # lista nie daje się opróżnić, więc zamiast niej zostaje wpisana wartość
                         if v:
-                            strona.delete_widget(w)
+                            w.usun()
                     else:
-                        w.field_value = ""
-                        w.update()
+                        w.oproznij()
                     if v:
                         rozm = min(10.5, max(7, r.height * 0.62)) if not p.get("wielolinijkowe") else 9.5
-                        strona.insert_textbox(r + (2, 1, -2, 0), v, fontsize=rozm, fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+                        strona.akapit(r.odsun(2, 1, -2, 0), v, rozm, kroj, ATRAMENT, zmniejszaj=True)
         return dok
     linie = {l["id"]: l for l in m.get("linie") or []}
     kolejne = sorted(linie.values(), key=lambda l: (l["strona"], l["bbox"][1]))
@@ -1146,7 +1140,7 @@ def _wpisz_pdf(m: dict, wartosci: dict):
             if jak and p.get("rect"):
                 kx0, ky0, kx1, ky1 = p["rect"]
                 y = ky0 + (ky1 - ky0) * (0.58 if jak == "skresl" else 0.92)
-                dok[linie[p["linia"]]["strona"]].draw_line((kx0, y), (kx1, y), color=(0, 0, 0.45), width=1.2)
+                dok[linie[p["linia"]]["strona"]].kreska(kx0, kx1, y, ATRAMENT, 1.2)
             continue
         l = linie.get(p.get("linia", ""))
         if not v or not l:
@@ -1157,7 +1151,7 @@ def _wpisz_pdf(m: dict, wartosci: dict):
         if p.get("typ") == "wybor":
             if _zaznaczone(v):
                 srodek = gdzie[p["id"]][2] if p["id"] in gdzie else x0 - 8
-                strona.insert_text((srodek - rozm * 0.33, y1 - (y1 - y0) * 0.22), "X", fontsize=rozm, fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+                strona.napis(srodek - rozm * 0.33, y1 - (y1 - y0) * 0.22, "X", rozm, kroj, ATRAMENT)
             continue
         if p.get("wielolinijkowe") and (p.get("kropki") or _kropki(l["tekst"])):
             # każda wykropkowana linia to wiersz wpisu; tekst staje nad kropkami
@@ -1173,29 +1167,27 @@ def _wpisz_pdf(m: dict, wartosci: dict):
         if p.get("wielolinijkowe") and re.fullmatch(r"[\s._…-]+", l["tekst"]):
             # pole zajmuje całe wykropkowane linie: zakrywamy je i piszemy w ich miejscu
             ost = linie.get(p.get("ostatnia", ""), l)
-            ramka = fitz.Rect(x0, y0 - 1, strona.rect.width - 36, max(ost["bbox"][3], y1 + 30))
-            strona.draw_rect(ramka, color=None, fill=(1, 1, 1))
-            strona.insert_textbox(ramka, "\n".join((WCIECIE_PDF if wciety else "") + t for t, wciety in _akapity_wpisu(v)), fontsize=rozm - 0.5, fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+            ramka = pdfy.Prostokat(x0, y0 - 1, strona.rect.width - 36, max(ost["bbox"][3], y1 + 30))
+            strona.zakryj(ramka)
+            strona.akapit(ramka, "\n".join((WCIECIE_PDF if wciety else "") + t for t, wciety in _akapity_wpisu(v)), rozm - 0.5, kroj, ATRAMENT, zmniejszaj=True)
         elif p.get("wielolinijkowe"):
             ost = linie.get(p.get("ostatnia", ""), l)
-            nast = next((n for n in kolejne if n["strona"] == l["strona"] and n["bbox"][1] > ost["bbox"][3] - 1 and n["id"] != ost["id"]
+            nast = next((n for n in kolejne if n["strona"] == l["strona"] and n["bbox"][1] > (ost["bbox"][1] + ost["bbox"][3]) / 2 and n["id"] != ost["id"]
                          and not re.fullmatch(r"[\s._…-]*", n["tekst"])), None)
             dol = nast["bbox"][1] - 2 if nast else strona.rect.height - 40
             if start > strona.rect.width - 140:
-                ramka = fitz.Rect(x0, y1 + 1, strona.rect.width - 36, max(y1 + 30, dol))
+                ramka = pdfy.Prostokat(x0, y1 + 1, strona.rect.width - 36, max(y1 + 30, dol))
             else:
-                ramka = fitz.Rect(start, y0 - 1, strona.rect.width - 36, max(y1 + 30, dol))
-            strona.insert_textbox(ramka, "\n".join((WCIECIE_PDF if wciety else "") + t for t, wciety in _akapity_wpisu(v)), fontsize=rozm - 0.5, fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+                ramka = pdfy.Prostokat(start, y0 - 1, strona.rect.width - 36, max(y1 + 30, dol))
+            strona.akapit(ramka, "\n".join((WCIECIE_PDF if wciety else "") + t for t, wciety in _akapity_wpisu(v)), rozm - 0.5, kroj, ATRAMENT, zmniejszaj=True)
         else:
             jedna = v.replace("\n", " ")
             prawa = gdzie.get(p["id"], (0, 0))[1] or strona.rect.width - 20
-            font = fitz.Font(fontfile=kroj)
             nad = 2.5 if p.get("kropki") else 0          # kropki zostają widoczne pod wpisem
             # wpis dłuższy niż miejsce do następnej rubryki: mniejsze pismo
-            while rozm > 6 and font.text_length(jedna, fontsize=rozm) > prawa - start - 4:
+            while rozm > 6 and kroj.szerokosc(jedna, rozm) > prawa - start - 4:
                 rozm -= 0.5
-            strona.insert_text((start, y1 - (y1 - y0) * 0.22 - nad), jedna, fontsize=rozm,
-                               fontname="pl", fontfile=kroj, color=(0, 0, 0.45))
+            strona.napis(start, y1 - (y1 - y0) * 0.22 - nad, jedna, rozm, kroj, ATRAMENT)
     return dok
 
 
@@ -1289,12 +1281,8 @@ def podglad(dane: dict) -> dict:
     m = _meta(str((dane or {}).get("id") or ""))
     wartosci = (dane or {}).get("wartosci") or m.get("wartosci") or {}
     if m["typ"] == "pdf":
-        import fitz
         dok = _wpisz_pdf(m, wartosci)
-        strony = []
-        for strona in dok:
-            pix = strona.get_pixmap(matrix=fitz.Matrix(1.6, 1.6), alpha=False)
-            strony.append("data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode("ascii"))
+        strony = ["data:image/png;base64," + base64.b64encode(o).decode("ascii") for o in dok.obrazy(1.6)]
         prostokaty = []
         for p in m["pola"]:
             if m.get("rodzaj") == "formularz" or p.get("typ") == "komorka":
@@ -1430,7 +1418,7 @@ def pdf(dane: dict) -> tuple:
     nazwa = re.sub(r"[^\w.-]+", "-", os.path.splitext(m["nazwa"])[0]).strip("-") + "-wypelnione.pdf"
     if m["typ"] == "pdf":
         dok = _wpisz_pdf(m, wartosci)
-        return dok.tobytes(garbage=3, deflate=True), nazwa
+        return dok.bajty(), nazwa
     if m["typ"] == "docx" and dane.get("docx"):
         return _wypelniony_docx(m, wartosci), nazwa[:-4] + ".docx"
     if m["typ"] == "docx":

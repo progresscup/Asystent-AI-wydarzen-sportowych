@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """Wybór modelu w panelu turniejowym: Claude Code albo Codex (GPT), oba przez program (CLI)
-na koncie użytkownika, czyli na jego subskrypcji, bez kluczy API w panelu.
+na koncie użytkownika, czyli na jego subskrypcji, bez kluczy API w panelu, albo własny model
+pod adresem podanym w Ustawieniach (ai_wlasny.py).
 
 Blok „Model AI” w menu (GET i POST /api/ai, js/ai.js) trzyma w stan/ai.json, kto odpowiada,
-oraz dla każdego z dwóch model i moc (low, medium, high). Zmiana działa od następnego
+oraz dla Claude i Codex model i moc (low, medium, high). Zmiana działa od następnego
 wywołania, bez restartu serwera.
 - Claude Code: claude -p, model w --model, moc w --effort, odpowiedź w schemacie (--json-schema).
 - Codex: codex exec w pustym katalogu, tylko do odczytu; model w -m, moc w model_reasoning_effort,
   schemat w --output-schema.
 
 Program musi być zainstalowany i zalogowany na komputerze, na którym działa panel.
-Uwaga: przy Codex treść zadania idzie do OpenAI, przy Claude Code do Anthropic.
+Uwaga: przy Codex treść zadania idzie do OpenAI, przy Claude Code do Anthropic, przy własnym modelu pod jego adres.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -26,13 +28,17 @@ import threading
 import time
 from pathlib import Path
 
+import ai_wlasny
+
 KATALOG = Path(__file__).resolve().parent
 PLIK = KATALOG / "stan" / "ai.json"
 POZIOMY = ("low", "medium", "high", "xhigh", "max", "ultra")   # wszystkie znane; każdy program ma swój podzbiór
 POZIOMY_CLAUDE = ("low", "medium", "high", "xhigh", "max")     # claude --help: --effort low|medium|high|xhigh|max
-DOSTAWCY = ("claude", "codex")
-NAZWY = {"claude": "Claude Code", "codex": "Codex"}
-DOMYSLNE = {"dostawca": "claude", "claude": {"model": "", "moc": "medium"}, "codex": {"model": "", "moc": "medium"}}
+PROGRAMY = ("claude", "codex")
+DOSTAWCY = PROGRAMY + ("wlasny",)
+NAZWY = {"claude": "Claude Code", "codex": "Codex", "wlasny": "Własny model"}
+DOMYSLNE = {"dostawca": "claude", "claude": {"model": "", "moc": "medium"}, "codex": {"model": "", "moc": "medium"},
+            "wlasny": {"adres": "", "model": ""}}
 MODELE_CLAUDE = [{"id": "", "nazwa": "Model zadania"}, {"id": "fable", "nazwa": "Fable"}, {"id": "opus", "nazwa": "Opus"},
                  {"id": "sonnet", "nazwa": "Sonnet"}, {"id": "haiku", "nazwa": "Haiku"}]
 MNOZNIK_CZASU = {"low": 1.0, "medium": 1.0, "high": 1.5, "xhigh": 2.0, "max": 3.0, "ultra": 4.0}
@@ -57,7 +63,10 @@ def ustawienia() -> dict:
         return wynik
     if z_pliku.get("dostawca") in DOSTAWCY:
         wynik["dostawca"] = z_pliku["dostawca"]
-    for d in DOSTAWCY:
+    x = z_pliku.get("wlasny")
+    if isinstance(x, dict):
+        wynik["wlasny"] = {"adres": str(x.get("adres") or ""), "model": str(x.get("model") or "")}
+    for d in PROGRAMY:
         x = z_pliku.get(d)
         if isinstance(x, dict):
             if isinstance(x.get("model"), str) and RE_MODEL.match(x["model"].strip()):
@@ -93,9 +102,16 @@ def zapisz(nowe) -> dict:
         ust = ustawienia()
         if "dostawca" in nowe:
             if nowe["dostawca"] not in DOSTAWCY:
-                raise BladAI("Nieznany dostawca: wybierz Claude albo Codex.")
+                raise BladAI("Nieznany dostawca: wybierz Claude, Codex albo własny model.")
             ust["dostawca"] = nowe["dostawca"]
-        for d in DOSTAWCY:
+        if isinstance(nowe.get("wlasny"), dict):
+            try:
+                _zapisz_wlasny(ust["wlasny"], nowe["wlasny"])
+            except ai_wlasny.BladModelu as e:
+                raise BladAI(str(e))
+            if not ust["wlasny"]["adres"] and ust["dostawca"] == "wlasny":
+                ust["dostawca"] = "claude"
+        for d in PROGRAMY:
             x = nowe.get(d)
             if x is None:
                 continue
@@ -120,6 +136,23 @@ def zapisz(nowe) -> dict:
         return ust
 
 
+def _zapisz_wlasny(ust: dict, x: dict) -> None:
+    """Adres, model i klucz własnego modelu. Klucz należy do adresu, więc przy innym adresie stary znika."""
+    if "model" in x:
+        if not isinstance(x["model"], str) or not ai_wlasny.RE_MODEL.match(x["model"].strip()):
+            raise BladAI("Nazwa modelu ma niedozwolone znaki.")
+    adres = ai_wlasny.adres(str(x["adres"] or "")) if "adres" in x else ust["adres"]
+    if adres != ust["adres"]:
+        ai_wlasny.zapisz_klucz("")
+        ust.update(adres=adres, model="")
+    if x.get("klucz"):
+        ai_wlasny.zapisz_klucz(str(x["klucz"]))
+    if "model" in x:
+        ust["model"] = x["model"].strip()
+    for k in [k for k in _PAMIEC if k.startswith("wlasny:")]:
+        _PAMIEC.pop(k, None)
+
+
 # ------------------------------------------------------------------ programy na tym komputerze
 
 def _wersja(sciezka: str) -> tuple:
@@ -138,6 +171,7 @@ def claude_bin() -> str:
     if p and os.access(p, os.X_OK):
         return p
     return shutil.which("claude") or _najnowszy([
+        "~/.local/bin/claude", "~/.local/bin/claude.exe",
         "~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude",
         "~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude"])
 
@@ -148,6 +182,7 @@ def codex_bin() -> str:
     if p and os.access(p, os.X_OK):
         return p
     return shutil.which("codex") or _najnowszy([
+        "~/.local/bin/codex", "~/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe",
         "~/.vscode/extensions/openai.chatgpt-*/bin/*/codex", "~/.cursor/extensions/openai.chatgpt-*/bin/*/codex",
         "/Applications/Codex.app/Contents/Resources/codex"])
 
@@ -181,8 +216,26 @@ def _z_pamieci(klucz: str, ttl: int, wylicz):
     return v
 
 
+def _wlasny() -> dict:
+    """Połączenie z własnym modelem i lista modeli z jego serwera, odświeżane co minutę."""
+    a = ustawienia()["wlasny"]["adres"]
+    if not a:
+        return {"jest": False, "zalogowany": False, "opis": "Nie podano adresu.", "modele": []}
+
+    def sprawdz():
+        try:
+            return {"jest": True, "zalogowany": True, "opis": "Połączono", "modele": ai_wlasny.modele(a)}
+        except RuntimeError as e:
+            opis = "Serwer modelu odpowiada za długo." if str(e) == "czas" else str(e)
+            return {"jest": True, "zalogowany": False, "opis": opis, "modele": []}
+    return _z_pamieci("wlasny:" + a, 60, sprawdz)
+
+
 def konto(d: str) -> dict:
     """Czy program jest i czy jest zalogowany. Sprawdzane co dwie minuty, żeby blok nie wołał programu przy każdym odczycie."""
+    if d == "wlasny":
+        w = _wlasny()
+        return {"jest": w["jest"], "zalogowany": w["zalogowany"], "opis": w["opis"]}
     b = binarka(d)
     if not b:
         return {"jest": False, "zalogowany": False, "opis": "Na tym Macu nie ma programu " + NAZWY[d] + "."}
@@ -206,9 +259,30 @@ def konto(d: str) -> dict:
     return _z_pamieci("konto:" + d + ":" + b, 120, sprawdz)
 
 
-def stan() -> dict:
-    return {"ustawienia": ustawienia(), "poziomy": {d: poziomy(d, ustawienia()[d]["model"]) for d in DOSTAWCY},
-            "modele": {"claude": MODELE_CLAUDE, "codex": modele_codex()},
+def podpiecie(d: str) -> dict:
+    """Polecenia do wklejenia w Terminalu albo PowerShellu: instalacja (gdy programu nie ma) i logowanie."""
+    win = os.name == "nt"
+    b = binarka(d)
+    if b:
+        zaloguj = d if shutil.which(d) else ('& "' + b + '"' if win else shlex.quote(b))
+        instaluj = ""
+    elif d == "claude":
+        instaluj = "irm https://claude.ai/install.ps1 | iex" if win else "curl -fsSL https://claude.ai/install.sh | bash"
+        zaloguj = '& "$env:USERPROFILE\\.local\\bin\\claude.exe"' if win else "~/.local/bin/claude"
+    else:
+        instaluj = "irm https://chatgpt.com/codex/install.ps1 | iex" if win else "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+        zaloguj = '& "$env:LOCALAPPDATA\\Programs\\OpenAI\\Codex\\bin\\codex.exe"' if win else "~/.local/bin/codex"
+    return {"system": "win" if win else "mac", "instaluj": instaluj, "zaloguj": zaloguj + (" auth login" if d == "claude" else " login")}
+
+
+def stan(swiezo: bool = False) -> dict:
+    if swiezo:       # po „Sprawdź”: nie czekamy dwóch minut na nowy stan konta
+        for k in [k for k in list(_PAMIEC) if k.startswith("konto:")]:
+            _PAMIEC.pop(k, None)
+    return {"podpiecie": {d: podpiecie(d) for d in PROGRAMY},
+            "ustawienia": ustawienia(), "poziomy": {d: poziomy(d, ustawienia()[d]["model"]) for d in PROGRAMY},
+            "modele": {"claude": MODELE_CLAUDE, "codex": modele_codex(), "wlasny": [{"id": m, "nazwa": m} for m in _wlasny()["modele"]]},
+            "klucz": bool(ai_wlasny.klucz()),
             "konto": {d: konto(d) for d in DOSTAWCY}, "ostatnie": OSTATNIE[-5:]}
 
 
@@ -216,6 +290,8 @@ def gotowy(tylko_claude: bool = False, dostawca: str = "") -> str:
     """Pusty napis, gdy wybrany program jest i jest zalogowany; inaczej powód do pokazania w panelu."""
     d = "claude" if tylko_claude else (dostawca if dostawca in DOSTAWCY else ustawienia()["dostawca"])
     k = konto(d)
+    if d == "wlasny":
+        return "" if k["zalogowany"] else "Własny model: " + k["opis"]
     if not k["jest"]:
         return k["opis"] + ("" if tylko_claude else " Przełącz model w bloku Model AI w menu.")
     if not k["zalogowany"]:
@@ -243,6 +319,26 @@ def _zapisz_ostatnie(info: dict) -> None:
         del OSTATNIE[:-10]
 
 
+def _z_wlasnego(system: str, wejscie: str, schemat: dict, narzedzia: str, timeout: int, model: str, adres: str, zadanie: str) -> dict:
+    if "Web" in narzedzia:
+        raise BladAI("Własny model nie szuka w internecie. Do tego zadania przełącz na Claude albo Codex w bloku Model AI w menu.")
+    model = model or next(iter(_wlasny()["modele"]), "")
+    if not model:
+        raise BladAI("Własny model: wpisz nazwę modelu w Ustawieniach.")
+    limit = timeout * 3        # model na własnym komputerze liczy dłużej
+    start = time.time()
+    info = {"zadanie": zadanie, "dostawca": "wlasny", "model": model, "moc": "", "kiedy": time.strftime("%Y-%m-%d %H:%M:%S"), "ok": False}
+    try:
+        wynik = ai_wlasny.odpowiedz(adres, model, system, wejscie, schemat, limit)
+        info["ok"] = True
+        return wynik
+    except RuntimeError as e:
+        raise BladAI("Własny model nie odpowiedział w ciągu %d min. Wybierz mniejszy model." % (limit // 60) if str(e) == "czas" else str(e))
+    finally:
+        info["sekundy"] = round(time.time() - start, 1)
+        _zapisz_ostatnie(info)
+
+
 def uruchom(system: str, wejscie: str, schemat: dict, narzedzia: str = "", timeout: int = 150, model_zadania: str = "",
             katalog: str = "", ustawienia_claude: dict | None = None, tylko_claude: bool = False, zadanie: str = "",
             dostawca: str = "", model: str = "", moc: str = "") -> dict:
@@ -259,6 +355,8 @@ def uruchom(system: str, wejscie: str, schemat: dict, narzedzia: str = "", timeo
     brak = gotowy(tylko_claude, d)
     if brak:
         raise BladAI(brak)
+    if d == "wlasny":
+        return _z_wlasnego(system, wejscie, schemat, narzedzia, timeout, model or u["wlasny"]["model"], u["wlasny"]["adres"], zadanie)
     b = binarka(d)
     nazwa = NAZWY[d]
     wymuszony_model = model if RE_MODEL.match(model or "") else ""

@@ -7,7 +7,7 @@
 
    Ilości liczą się z listy klubów (noclegi, posiłki, boiska), a wpis ręczny ma pierwszeństwo.
    Puste pole pokazuje szarym to, co policzył panel. W kwocie można pisać działanie: 1900+700.
-   Panel nie zna żadnych cen i ich nie zgaduje. Kwoty zostają wewnątrz panelu. */
+   Panel nie zna żadnych cen i ich nie zgaduje. Kwoty nie idą na stronę ani do pism; zna je tylko model, którego organizator pyta przez bohatera (js/nadzis-dane.js). */
 
 window.PC = window.PC || {};
 PC.widoki = PC.widoki || {};
@@ -498,5 +498,5 @@ PC.widoki.budzet = (function () {
     u.pobierz('budzet-' + kl(nazwa).replace(/ /g, '-') + '.csv', u.csv(wiersze[0] || [], wiersze.slice(1)), 'text/csv');
   }
 
-  return { tytul: 'Budżet', podtytul: 'Edycje i cały sezon', render: render, policz: policz };
+  return { tytul: 'Budżet', podtytul: 'Edycje i cały sezon', render: render, policz: policz, edycja: edycja, sezonT: sezonT, nazwaSezonu: nazwaSezonu };
 })();

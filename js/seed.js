@@ -94,42 +94,6 @@ PC.seed = (function () {
     }, opcje || {});
   }
 
-  /* Rytm tygodniowy dla jednego turnieju. Zwraca liczbę dodanych zadań. */
-  function rytmDlaTurnieju(db, turniej) {
-    const poniedzialekTurnieju = PC.util.poniedzialek(turniej.dataOd);
-    let dodano = 0;
-    /* klucz globalny, bo w tygodniach, w których nakładają się dwie edycje,
-       ta sama czynność nie ma się dublować - rozróżnia je rocznik w nazwie */
-    const maja = new Set(db.zadania.map((z) => z.termin + '|' + z.tytul));
-    const etykieta = turniej.rocznik ? ' (rocznik ' + turniej.rocznik + ')' : '';
-
-    RYTM_TURNIEJOWY.forEach((tydz) => {
-      const termin = PC.util.przesun(poniedzialekTurnieju, tydz.tydzien * 7);
-      tydz.zadania.forEach((zz) => {
-        const z = { tytul: zz.tytul + etykieta, kategoria: zz.kategoria, priorytet: zz.priorytet };
-        if (maja.has(termin + '|' + z.tytul)) return;
-        maja.add(termin + '|' + z.tytul);
-        db.zadania.push(zadanie(z.tytul, termin, {
-          turniejId: turniej.id,
-          kategoria: z.kategoria,
-          priorytet: z.priorytet || 'Zwykły',
-          zrodlo: 'rytm'
-        }));
-        dodano++;
-      });
-    });
-
-    /* sam turniej jako pozycja w kalendarzu zadań */
-    const kluczTurnieju = turniej.dataOd + '|Turniej: ' + turniej.nazwa;
-    if (!maja.has(kluczTurnieju)) {
-      db.zadania.push(zadanie('Turniej: ' + turniej.nazwa, turniej.dataOd, {
-        turniejId: turniej.id, kategoria: 'Turniej', priorytet: 'Wysoki', zrodlo: 'rytm'
-      }));
-      dodano++;
-    }
-    return dodano;
-  }
-
   /* Cotygodniowy przegląd wpłat na wszystkie poniedziałki cyklu. */
   function przegladyWplat(db, odIso, doIso) {
     let dodano = 0;
@@ -180,34 +144,88 @@ PC.seed = (function () {
 
   const STATUSY_UMOWY = ['Projekt', 'Do podpisu', 'Podpisana', 'Zakończona', 'Odrzucona'];
 
-  /* ---------- checklista tygodnia przed turniejem ----------
-     `dni` liczy się od pierwszego dnia gry i służy tylko do podpowiedzi z datą. */
+  /* ---------- checklista przygotowań ----------
+     Kolejność z arkusza i tablicy organizatora: najpierw rytm tygodniowy, potem ostatni tydzień dzień po dniu i to, co po turnieju.
+     `dni` liczy się od pierwszego dnia gry; null: pozycja bez terminu, bo dotyczy tylko części turniejów. */
   const CHECKLISTA = [
-    { sekcja: '3 tyg. do', dni: 21, pozycje: ['Liczba osób od zespołów', 'Woda i przekąski'] },
-    { sekcja: 'Sobota', dni: 7, pozycje: ['Terminarz i regulamin dla klubów', 'Terminarz i regulamin dla sędziów'] },
-    { sekcja: 'Niedziela', dni: 6, pozycje: ['Zgody rodziców', 'Informacja o noclegach'] },
-    { sekcja: 'Poniedziałek', dni: 5, pozycje: ['Terminarz do obiektu', 'Potwierdzenie noclegów'] },
-    { sekcja: 'Wtorek', dni: 4, pozycje: ['Ubezpieczenie', 'Terminarz online'] },
-    { sekcja: 'Środa', dni: 3, pozycje: ['Zliczenie zgód', 'Posiłki i transport', 'Sędziowie i medyk'] },
-    { sekcja: 'Czwartek', dni: 2, pozycje: ['Odprawa trenerów', 'Paczka do druku'] },
-    { sekcja: 'Piątek', dni: 1, pozycje: ['Sprawdzenie wpłat', 'Sprzęt i nagrody spakowane'] },
-    { sekcja: 'Po', dni: -3, pozycje: ['Podziękowania', 'Rozliczenie turnieju'] }
+    { sekcja: 'Wcześniej', dni: 26, pozycje: ['Przypomnienie o dopłacie wpisowego', 'Ustalić ilości worków', 'Projekty ubrań', 'Batony', 'Woda'] },
+    { sekcja: '3 tyg. do', dni: 21, pozycje: ['Formularz końcowy'] },
+    { sekcja: '2 tyg. do', dni: 19, pozycje: ['Przypomnienie o opłacie rejestracyjnej', 'Plansze dla rodziców', 'Zamówienie ubrań'] },
+    { sekcja: 'Tydzień do', dni: 12, pozycje: ['Zamówienie tuszy i ramek', 'Zaproszenia dla partnerów'] },
+    { sekcja: 'Sobota', dni: 7, pozycje: ['Harmonogram dla klubów', 'Harmonogram dla sędziów', 'Regulamin dla klubów', 'Regulamin dla sędziów'] },
+    { sekcja: 'Niedziela', dni: 6, pozycje: ['Agenda noclegowa', 'Wysłanie zgód'] },
+    { sekcja: 'Poniedziałek', dni: 5, pozycje: ['Harmonogram do obiektu', 'Lista pokoi do noclegów', 'Potwierdzenie noclegów'] },
+    { sekcja: 'Wtorek', dni: 4, pozycje: ['Ubezpieczenie', 'Harmonogram online'] },
+    { sekcja: 'Środa', dni: 3, pozycje: ['Zliczenie zgód', 'Grupa trenerska', 'Transport, pizza i sparingi', 'Plan marketingowy', 'MVP'] },
+    { sekcja: 'Czwartek', dni: 2, pozycje: ['Odprawa', 'Paczka do druku', 'Organizer'] },
+    { sekcja: 'Piątek', dni: 1, pozycje: ['Sprawdzenie zaliczek na koncie', 'Aktualizacja budżetu'] },
+    { sekcja: 'Po', dni: -3, pozycje: ['Kody do nagród', 'Mail z promocją partnera'] },
+    { sekcja: 'Inne', dni: null, pozycje: ['Sprawozdanie z patronatu', 'Odebrać nośniki', 'Oddać nośniki'] }
   ];
 
-  /* stabilne id pozycji, żeby odhaczenia przeżyły zmianę kolejności w tablicy wyżej */
+  /* id pozycji to miejsce w tablicy wyżej; po zmianie tablicy trzeba podnieść WZOR_CHECKLISTY i dopisać przejście w przejdzNaWzor */
+  const WZOR_CHECKLISTY = 2;
   function pozycjeChecklisty() {
     const out = [];
     CHECKLISTA.forEach((s, i) => {
       s.pozycje.forEach((p, j) => {
-        out.push({ id: 'ch' + i + '-' + j, sekcja: s.sekcja, dni: s.dni, tytul: p, nocleg: /nocleg/i.test(p) });
+        out.push({ id: 'ch' + i + '-' + j, sekcja: s.sekcja, dni: s.dni, tytul: p, nocleg: /nocleg|pizza/i.test(p) });
       });
     });
     return out;
   }
+  const terminPozycji = (t, p) => p.dni === null ? '' : PC.util.przesun(t.dataOd, -p.dni);
   function zadanieChecklisty(t, p, ok) {
-    const termin = PC.util.przesun(t.dataOd, -p.dni);
+    const termin = terminPozycji(t, p);
     return { id: PC.util.uid('zad'), poz: p.id, tytul: p.tytul, termin: termin, terminWzor: termin, turniejId: t.id,
       kategoria: 'Checklista', priorytet: 'Zwykły', zrodlo: 'checklista', status: ok ? 'Zrobione' : 'Do zrobienia', zrobione: ok, notatki: '' };
+  }
+
+  /* Pozycje pierwszego wzoru i zadania z dawnego „rytmu tygodniowego”: co je zastępuje teraz. */
+  const DAWNE = {
+    'Liczba osób od zespołów': ['Formularz końcowy'], 'Woda i przekąski': ['Batony', 'Woda'],
+    'Terminarz i regulamin dla klubów': ['Harmonogram dla klubów', 'Regulamin dla klubów'], 'Terminarz i regulamin dla sędziów': ['Harmonogram dla sędziów', 'Regulamin dla sędziów'],
+    'Zgody rodziców': ['Wysłanie zgód'], 'Informacja o noclegach': ['Agenda noclegowa'], 'Terminarz do obiektu': ['Harmonogram do obiektu'],
+    'Potwierdzenie noclegów': ['Lista pokoi do noclegów', 'Potwierdzenie noclegów'], 'Ubezpieczenie': ['Ubezpieczenie'], 'Terminarz online': ['Harmonogram online'],
+    'Zliczenie zgód': ['Zliczenie zgód'], 'Posiłki i transport': ['Transport, pizza i sparingi'], 'Sędziowie i medyk': [], 'Odprawa trenerów': ['Odprawa'],
+    'Paczka do druku': ['Paczka do druku'], 'Sprawdzenie wpłat': ['Sprawdzenie zaliczek na koncie'], 'Sprzęt i nagrody spakowane': [], 'Podziękowania': [], 'Rozliczenie turnieju': []
+  };
+
+  /* Raz: zadania z pierwszego wzoru, których nikt nie ruszał, zastępuje obecna lista. Odhaczone przenoszą odhaczenie,
+     a poprawione, z notatką albo przypisane do osoby zostają jako zwykłe zadania. Pozycja skasowana wcześniej nie wraca. */
+  function przejdzNaWzor(db) {
+    if (db.checklistaWzor === WZOR_CHECKLISTY) return false;
+    db.checklistaWzor = WZOR_CHECKLISTY;
+    const wzor = pozycjeChecklisty(), rytm = new Set(RYTM_TURNIEJOWY.reduce((a, x) => a.concat(x.zadania.map((z) => z.tytul)), []));
+    let zmiana = false;
+    db.turnieje.filter((t) => t.checklistaZalozona).forEach((t) => {
+      const zrobione = {}, byly = new Set(), usun = new Set();
+      db.zadania.filter((z) => z.turniejId === t.id).forEach((z) => {
+        const tytul = String(z.tytul || '').replace(/ \(rocznik [^)]*\)$/, ''), zRytmu = z.zrodlo === 'rytm' && rytm.has(tytul), nowe = zRytmu ? [tytul] : z.poz && DAWNE[tytul];
+        const poprawione = z.notatki || z.osobaId || (z.poz && z.termin !== z.terminWzor);
+        if (nowe) {
+          nowe.forEach((n) => { byly.add(n); if (z.zrobione) zrobione[n] = true; });
+          if (!poprawione && (nowe.length || !z.zrobione)) { usun.add(z.id); return; }
+          if (nowe.length) {      /* poprawione zostaje na swoim miejscu listy, z terminem i treścią organizatora */
+            nowe.forEach((n) => byly.delete(n));
+            const p = wzor.find((x) => x.tytul === nowe[0]);
+            z.poz = p.id; z.terminWzor = terminPozycji(t, p);
+            return;
+          }
+        }
+        if (z.zrodlo === 'rytm' && /^Turniej: /.test(tytul) && !poprawione) { usun.add(z.id); return; }
+        if (z.poz) { delete z.poz; delete z.terminWzor; }
+      });
+      const stare = new Set(Object.keys(DAWNE).reduce((a, k) => a.concat(DAWNE[k]), []));
+      db.zadania = db.zadania.filter((z) => !usun.has(z.id));
+      wzor.forEach((p) => {
+        if (stare.has(p.tytul) && !byly.has(p.tytul)) return;
+        if (p.nocleg && !PC.dni.nocuje(t)) return;
+        db.zadania.push(zadanieChecklisty(t, p, !!zrobione[p.tytul]));
+      });
+      zmiana = true;
+    });
+    return zmiana;
   }
 
   function zaloz(db) {
@@ -225,7 +243,6 @@ PC.seed = (function () {
       nowe.push(rekord);
     });
 
-    nowe.forEach((t) => rytmDlaTurnieju(db, t));
     planSezonu(db);
 
     if (db.turnieje.length) {
@@ -244,6 +261,6 @@ PC.seed = (function () {
     RYTM_TURNIEJOWY, ZADANIE_COTYGODNIOWE, PLAN_SEZONU,
     CHECKLISTA, pozycjeChecklisty,
     TYPY_UMOW, STATUSY_UMOWY,
-    zaloz, rytmDlaTurnieju, przegladyWplat, planSezonu
+    zaloz, przejdzNaWzor, terminPozycji, przegladyWplat, planSezonu
   };
 })();

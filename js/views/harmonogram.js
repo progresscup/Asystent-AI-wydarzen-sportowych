@@ -243,19 +243,25 @@ PC.widoki.harmonogram = (function () {
     const koniec = (d) => { const l = dnia(d); return K().godzina(Math.ceil(((l.length ? Math.max.apply(null, l.map((m) => K().minuty(m.godzina))) + p.mecz : K().minuty(d.do)) + 10) / 10) * 10); };
     const lit = K().LITERY.slice(0, p.ile), pol = Math.ceil(p.ile / 2), i2 = (l) => l.length > 1 ? 'grupy ' + l.slice(0, -1).join(', ') + ' i ' + l[l.length - 1] : 'grupa ' + l[0];
     const przed = dni[0].data ? u.przesun(dni[0].data, -1) : '';
-    if (ost === 1) w.push({ id: 'przed', tytul: 'Dzień przed turniejem' + (przed ? ', ' + u.fmtData(przed) : ''), tekst:
-      'Dla drużyn, które przyjeżdżają dzień wcześniej.\nod 16:30 Przyjazd drużyn\n17:00 - 20:00 Gry sparingowe albo trening\n19:30, 20:00, 20:30 Pizza integracyjna, trzy tury' });
+    const jedza = PC.widoki.organizer.posilki(t, lista, p), zakres = (a, b) => (K().godzina(a) + ' - ' + K().godzina(b)).replace(/\b0(\d:)/g, '$1'), posilek = (i) => jedza.filter((x) => x.dzien === i).map((x) => zakres(x.od, x.do) + ' ' + x.tytul);
+    if (ost > 0) w.push({ id: 'przed', tytul: 'Dzień przed turniejem' + (przed ? ', ' + u.fmtData(przed) : ''), tekst:
+      'Dla drużyn, które przyjeżdżają dzień wcześniej.\nod 16:30 Przyjazd drużyn\n17:00 - 20:00 Gry sparingowe albo trening' + posilek(-1).map((x) => '\n' + x + ' integracyjna').join('') });
     dni.forEach((d, i) => {
       const l = dnia(d), linie = [];
-      if (i || ost === 1) linie.push(i ? '7:00 - 9:00 Śniadanie' : '7:00 - 8:30 Śniadanie dla drużyn, które nocują');
+      if (ost > 0) {      /* od godziny przed pierwszym meczem do wyjścia drużyny, która gra najpóźniej */
+        const g = l.map((m) => K().minuty(m.godzina)), pierwszy = g.length ? Math.min.apply(null, g) : K().minuty(d.od), pierwsze = {};
+        l.forEach((m) => [m.zespolA, m.zespolB].forEach((n) => { pierwsze[n] = Math.min(pierwsze[n] || 1440, K().minuty(m.godzina)); }));
+        const od = Math.max(360, Math.min(420, Math.floor((pierwszy - 60) / 10) * 10)), koniecSn = Math.max.apply(null, [pierwszy].concat(Object.keys(pierwsze).map((n) => pierwsze[n])));
+        linie.push(zakres(od, Math.max(od + 60, Math.min(570, Math.floor((koniecSn - 40) / 10) * 10))) + ' Śniadanie' + (i ? '' : ' dla drużyn, które nocują'));
+      }
       if (!i && p.zmiany) {
         const a = lit.slice(0, pol), b = lit.slice(pol), z = (g) => l.filter((m) => g.indexOf(m.grupa) !== -1);
-        linie.push(start(z(a), d) + ' Start rozgrywek: ' + i2(a), '12:00 Obiad: ' + i2(b), p.zmianaDo + ' Oficjalne otwarcie turnieju',
-          (z(b).length ? start(z(b), d) : p.zmianaOd) + ' Start rozgrywek: ' + i2(b), p.zmianaOd + ' Obiad: ' + i2(a));
+        linie.push(start(z(a), d) + ' Start rozgrywek: ' + i2(a), p.zmianaDo + ' Oficjalne otwarcie turnieju',
+          (z(b).length ? start(z(b), d) : p.zmianaOd) + ' Start rozgrywek: ' + i2(b));
       } else linie.push(start(l, d) + (i ? ' Dzień ' + ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i] + ' rozgrywek' : ' Start rozgrywek'));
-      if (ost > 0 && (i || !p.zmiany)) linie.push('12:00 - 14:00 Obiad');
-      if (i < ost) linie.push('17:30 - 20:20 Kolacja');
+      linie.push.apply(linie, posilek(i));
       if (i === ost) linie.push(koniec(d) + ' Ceremonia wręczenia nagród');
+      linie.sort((a, b) => K().minuty(a.match(/\d{1,2}:\d{2}/)[0]) - K().minuty(b.match(/\d{1,2}:\d{2}/)[0]));
       w.push({ id: 'd' + i, tytul: [d.dzien, d.data ? u.fmtData(d.data) : ''].filter(Boolean).join(', ') + (ost > 0 ? ' - dzień ' + (i + 1) : ''), tekst: linie.join('\n') });
     });
     w.push({ id: 'wazne', tytul: 'Ważne', tekst: 'Dokumenty do zabrania: aktualne legitymacje szkolne, czyli podstemplowane w tym roku, albo dowody osobiste lub paszporty.\n' +
@@ -309,7 +315,7 @@ PC.widoki.harmonogram = (function () {
           w.m.map((m) => ({ s: napisMeczu(m) + (m && gr.length > 2 ? ' (' + m.grupa + ')' : ''), tlo: tlo(gr.length === 2 ? !!m && m.grupa === gr[0] : k % 2 === 1) })))).concat(koniec(s.boiska.length)), { legenda: gr.length === 2 ? gr.map(K().nazwaGrupy) : [] });
         else a.tabela(tytul, [0.7, 0.8, 3, 1.4], ['Godzina', 'Boisko', 'Mecz', 'Faza'], x[1].map((m, k) => [m.godzina || '', m.boisko || '', krotko(m.zespolA) + ' - ' + krotko(m.zespolB), !m.faza || m.faza === 'Grupa' ? (m.grupa ? K().nazwaGrupy(m.grupa) : '') : m.faza === 'Grupa finałowa' ? m.grupa : m.faza].map((y) => ({ s: y, tlo: tlo(k % 2 === 1) }))).concat(koniec(3)));
       });
-      if (t.organizer && nr !== -1 && (nr === 0 || nr === daty.length - 1)) PC.widoki.organizer.doHarmonogramu(t, nr === 0 ? 0 : 1).forEach((r) => {
+      if (t.organizer && nr !== -1) PC.widoki.organizer.doHarmonogramu(t, nr).forEach((r) => {
         for (let i = 0; i < r.kolumny.length; i += 6) { const kol = r.kolumny.slice(i, i + 6);
           a.tabela(i ? '' : r.tytul, kol.map(() => 1), kol.map((k) => k.glowa), Array.from({ length: Math.max.apply(null, kol.map((k) => k.d.length).concat(1)) }, (_, j) => kol.map((k) => ({ s: k.d[j] || '' })))); }
       });

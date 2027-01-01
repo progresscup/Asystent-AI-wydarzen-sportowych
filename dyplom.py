@@ -13,8 +13,7 @@ import os
 import re
 import uuid
 
-import fitz  # PyMuPDF
-
+import pdfy
 from ai import BladAI
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stan", "dyplomy")
@@ -58,20 +57,18 @@ def _pola(strona) -> list:
     """Gdzie wpisać dane: nad wykropkowaną linią, w polu formularza albo na środku strony."""
     szer, wys = strona.rect.width, strona.rect.height
     pola, uzyte = [], set()
-    for w in strona.widgets() or []:
-        opis = (str(w.field_label or "") + " " + str(w.field_name or "")).lower()
+    for w in strona.pola():
+        opis = (w.podpowiedz + " " + w.nazwa).lower()
         for typ, wzor in WSKAZOWKI:
             if typ not in uzyte and re.search(wzor, opis):
                 uzyte.add(typ)
                 pola.append({"typ": typ, "x": (w.rect.x0 + w.rect.x1) / 2, "y": w.rect.y1 - w.rect.height * .25, "roz": min(40, w.rect.height * .7)})
     linie = []   # (tekst przed kropkami, lewy brzeg kropek, prawy brzeg, linia pisma)
-    for b in strona.get_text("rawdict")["blocks"]:
-        for l in b.get("lines", []):
-            znaki = [c for sp in l["spans"] for c in sp["chars"]]
-            kropki = [c for c in znaki if c["c"] in ".…_"]
-            if len(kropki) >= 6 or sum(c["c"] == "…" for c in kropki) >= 3:
-                linie.append(("".join(c["c"] for c in znaki if c["c"] not in ".…_").lower(),
-                              kropki[0]["bbox"][0], kropki[-1]["bbox"][2], kropki[0]["origin"][1]))
+    for l in strona.linie():
+        kropki = [i for i, c in enumerate(l["tekst"]) if c in ".…_"]
+        if len(kropki) >= 6 or l["tekst"].count("…") >= 3:
+            linie.append(("".join(c for c in l["tekst"] if c not in ".…_").lower(),
+                          l["znaki"][kropki[0]][0], l["znaki"][kropki[-1]][2], l["baza"]))
     wolne = []
     for l in linie:   # najpierw linie podpisane („Zespół ......”), potem reszta po kolei
         typ = next((t for t, wzor in WSKAZOWKI if t not in uzyte and re.search(wzor, l[0])), None)
@@ -102,8 +99,8 @@ def wgraj(dane: dict) -> dict:
     if b"%PDF" not in bajty[:1024]:
         raise BladAI("Wgraj plik PDF.")
     try:
-        dok = fitz.open(stream=bajty, filetype="pdf")
-        if dok.needs_pass or not len(dok):
+        dok = pdfy.Dokument(bajty)
+        if dok.haslo or not len(dok):
             raise BladAI("Ten PDF jest zabezpieczony hasłem albo pusty.")
         strona = dok[0]
         w = {"szer": round(strona.rect.width, 1), "wys": round(strona.rect.height, 1), "pola": _pola(strona)}
@@ -119,10 +116,10 @@ def wgraj(dane: dict) -> dict:
 
 
 def obraz(id_: str) -> bytes:
-    with fitz.open(_sciezka(id_)) as dok:
+    with pdfy.Dokument(_sciezka(id_)) as dok:
         strona = dok[0]
         skala = min(3, 1600 / max(strona.rect.width, strona.rect.height))
-        return strona.get_pixmap(matrix=fitz.Matrix(skala, skala), alpha=False).tobytes("png")
+        return strona.png(skala)
 
 
 def usun(id_: str) -> dict:
@@ -135,29 +132,22 @@ def pdf(dane: dict) -> bytes:
     dyplomy = [d for d in (dane or {}).get("dyplomy") or [] if isinstance(d, dict)][:500]
     if not dyplomy:
         raise BladAI("Zaznacz przynajmniej jeden dyplom.")
-    wzor = fitz.open(_sciezka(dane.get("id")))
-    if wzor[0].first_widget:   # pola formularza zostają bez ramek i podpowiedzi
-        wzor = fitz.open("pdf", wzor.convert_to_pdf(0, 1))
-    ramka, wynik, kroje_ = wzor[0].rect, fitz.open(), {}
+    wzor = pdfy.Dokument(_sciezka(dane.get("id")))
+    ramka, kartki = wzor[0].rect, []
     for d in dyplomy:
-        s = wynik.new_page(width=ramka.width, height=ramka.height)
-        s.show_pdf_page(s.rect, wzor, 0)
+        kartki.append([])
         for p in dane.get("pola") or []:
             tekst = " ".join(str(d.get(p.get("typ")) or "").split())
             if not tekst:
                 continue
-            plik = _plik_kroju(str(p.get("kroj") or "Arial"), bool(p.get("gruby")))
-            if plik not in kroje_:
-                kroje_[plik] = (fitz.Font(fontfile=plik), "k%d" % len(kroje_))
-            kroj, alias = kroje_[plik]
+            kroj = pdfy.Kroj(_plik_kroju(str(p.get("kroj") or "Arial"), bool(p.get("gruby"))))
             x, y, roz = float(p["x"]), float(p["y"]), max(6, min(200, float(p["roz"])))
             miejsce = float(p.get("miejsce") or 2 * min(x, ramka.width - x) - 20)
-            szer = kroj.text_length(tekst, roz)
+            szer = kroj.szerokosc(tekst, roz)
             if szer > miejsce > 20:
                 roz *= miejsce / szer
                 szer = miejsce
             h = re.fullmatch(r"#([0-9a-fA-F]{6})", str(p.get("kolor") or ""))
             kolor = tuple(int(h[1][i:i + 2], 16) / 255 for i in (0, 2, 4)) if h else (0, 0, 0)
-            s.insert_text((x - szer / 2, y), tekst, fontsize=roz, fontname=alias, fontfile=plik, color=kolor)
-    wynik.subset_fonts()
-    return wynik.tobytes(garbage=4, deflate=True)
+            kartki[-1].append((x - szer / 2, y, tekst, roz, kroj, kolor))
+    return pdfy.powiel(wzor, kartki)      # pola formularza ze wzoru nie przechodzą, zostaje samo tło

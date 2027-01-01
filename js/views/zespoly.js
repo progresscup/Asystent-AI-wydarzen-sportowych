@@ -225,224 +225,7 @@ PC.widoki.zespoly = (function () {
     });
   }
 
-  /* ---------- wklejanie z arkusza ----------
-     Czyta układ z Twojego arkusza: sześć edycji obok siebie, w każdej numer, klub i kontakt.
-     Adresy trenerów lecą prosto do pamięci przeglądarki, nie zapisuję ich w żadnym pliku. */
-
-  function parsujArkusz(tekst) {
-    const wiersze = String(tekst).replace(/\r/g, '').split('\n').map((w) => w.split('\t'));
-    const wzorzecDaty = /(\d{1,2})\s*[-–]\s*(\d{1,2})\.(\d{2})\.(\d{4})/;
-
-    /* wiersz z datami wyznacza, gdzie zaczyna się która edycja */
-    let wierszDat = -1;
-    const bloki = [];
-    for (let i = 0; i < wiersze.length && wierszDat === -1; i++) {
-      wiersze[i].forEach((kom, j) => {
-        const m = wzorzecDaty.exec(String(kom).trim());
-        if (m) {
-          if (wierszDat === -1) wierszDat = i;
-          bloki.push({ od: j, dataOd: m[4] + '-' + m[3] + '-' + String(m[1]).padStart(2, '0') });
-        }
-      });
-    }
-    if (!bloki.length) throw new Error('Nie znalazłem wiersza z datami edycji.');
-    bloki.forEach((b, i) => { b.do = i + 1 < bloki.length ? bloki[i + 1].od : 9999; b.zespoly = []; });
-
-    const kontakt = (v) => {
-      const t = String(v || '').trim();
-      if (!t) return {};
-      if (t.indexOf('@') > -1) return { email: t };
-      if (/^[\d\s+()-]{9,}$/.test(t)) return { telefon: t };
-      return { trener: t };
-    };
-
-    for (let i = wierszDat + 1; i < wiersze.length; i++) {
-      const w = wiersze[i];
-      bloki.forEach((b) => {
-        const kom = w.slice(b.od, b.do).map((x) => String(x || '').trim()).filter(Boolean);
-        if (!kom.length) return;
-        if (wzorzecDaty.test(kom[0])) return;
-        if (/^\d+$/.test(kom[0])) {
-          const klub = kom[1];
-          if (!klub) return;
-          b.zespoly.push(Object.assign({ lp: Number(kom[0]), klub: klub, grupa: b.grupa || '' }, kontakt(kom[2])));
-        } else if (kom.length === 1) {
-          /* podnagłówek w środku kolumny, na przykład „Dziewczęta 2016" */
-          b.grupa = kom[0];
-        }
-      });
-    }
-    return bloki.filter((b) => b.zespoly.length);
-  }
-
-  function wklejZArkusza() {
-    const u = U(), s = S();
-    u.modal({
-      tytul: 'Wklej listy z arkusza',
-      szeroki: true,
-      tresc:
-        '<p class="opis">Zaznacz w arkuszu blok z datami, rocznikami i zespołami, skopiuj i wklej poniżej. ' +
-        'Panel rozpozna, która kolumna należy do której edycji, po dacie w nagłówku.</p>' +
-        '<div class="notka">Adresy trenerów trafiają wyłącznie do pamięci tej przeglądarki, tak jak reszta ' +
-        'danych panelu. Nie zapisuję ich w żadnym pliku w bazie wiedzy.</div>' +
-        '<div class="pole pole--pelna"><label>Wklejony fragment arkusza</label>' +
-        '<textarea id="wklejka" rows="10" placeholder="wklej tutaj (Cmd+V)"></textarea></div>' +
-        '<div id="podsumowanie-wklejki"></div>',
-      stopka:
-        '<span class="rozpychacz"></span>' +
-        '<button class="btn btn--cichy" data-zamknij>Anuluj</button>' +
-        '<button class="btn btn--glowny" id="wczytaj-wklejke" disabled>Wczytaj</button>',
-      poOtwarciu(root) {
-        const pole = root.querySelector('#wklejka');
-        const podsum = root.querySelector('#podsumowanie-wklejki');
-        const przycisk = root.querySelector('#wczytaj-wklejke');
-        let bloki = [];
-
-        const przelicz = () => {
-          try {
-            bloki = parsujArkusz(pole.value);
-            const znane = bloki.map((b) => {
-              const t = s.stan().turnieje.find((x) => x.dataOd === b.dataOd);
-              return { b: b, t: t };
-            });
-            podsum.innerHTML = '<ul class="lista-prosta">' + znane.map((z) =>
-              '<li><i class="kropka kropka--' + (z.t ? 'zamowienie' : 'pilne') + '"></i>' +
-              '<div><div class="mocne">' + u.fmtData(z.b.dataOd) +
-              (z.t ? ' · ' + u.esc(z.t.nazwa) : ' · <span style="color:var(--czerwony)">brak takiej edycji w panelu</span>') +
-              '</div><div class="male przygaszone">' + z.b.zespoly.length + ' ' +
-              u.odmiana(z.b.zespoly.length, 'zespół', 'zespoły', 'zespołów') +
-              (z.t && s.zespolyTurnieju(z.t.id).length
-                ? ', zastąpi obecne ' + s.zespolyTurnieju(z.t.id).length : '') +
-              '</div></div></li>').join('') + '</ul>';
-            przycisk.disabled = !znane.some((z) => z.t);
-          } catch (e) {
-            podsum.innerHTML = '<div class="alert alert--pilne"><span>' + u.esc(e.message) + '</span></div>';
-            przycisk.disabled = true;
-          }
-        };
-
-        pole.oninput = przelicz;
-        pole.onpaste = () => setTimeout(przelicz, 0);
-
-        przycisk.onclick = () => {
-          let dodano = 0, edycji = 0;
-          s.zmien((db) => {
-            bloki.forEach((b) => {
-              const t = db.turnieje.find((x) => x.dataOd === b.dataOd);
-              if (!t) return;
-              edycji++;
-              db.zespoly = db.zespoly.filter((z) => z.turniejId !== t.id);
-              b.zespoly.forEach((z) => {
-                db.zespoly.push({
-                  id: PC.util.uid('zes'),
-                  turniejId: t.id,
-                  klub: z.klub,
-                  email: z.email || '',
-                  trener: z.trener || '',
-                  telefon: z.telefon || '',
-                  status: 'Zgłoszony',
-                  przyjazd: 'Do ustalenia',
-                  nocleg: 'Do ustalenia',
-                  wplacono: 0,
-                  liczbaZawodnikow: null,
-                  liczbaSztabu: null,
-                  kierowca: false,
-                  deklaracjaPoczatkowa: true,   /* skoro jest na liście zgłoszeń */
-                  deklaracjaKoncowa: false,
-                  notatki: z.grupa ? 'Z arkusza: ' + z.grupa : ''
-                });
-                dodano++;
-              });
-            });
-          });
-          u.zamknijModal();
-          u.toast('Wczytano ' + dodano + ' zespołów w ' + edycji + ' ' +
-            u.odmiana(edycji, 'edycji', 'edycjach', 'edycjach') + '.');
-        };
-      }
-    });
-  }
-
-  /* ---------- odpowiedzi z formularzy: rejestracyjnego i ilościowego ----------
-     Odpowiedzi z arkusza Google: jeden arkusz na edycję. Kolumny rozpoznajemy po nazwach
-     w nagłówku, nie po pozycji, bo formularz dziewcząt ma jedną kolumnę więcej.
-     Numery telefonów i dane do faktury zostają w pamięci przeglądarki, tak jak reszta. */
-
-  const FORMA_UCZESTNICTWA = {
-    'bez noclegu': 'Bez noclegu',
-    'od piatku': 'Od piątku',
-    'od soboty': 'Od soboty'
-  };
-
-  function parsujFormularz(tekst) {
-    const u = PC.util;
-    /* Sheets kopiuje tabulatorami, a wklejka z podglądu przychodzi w kreskach - bierzemy oba.
-       Komórka z enterem w środku (np. adres do faktury) przychodzi w cudzysłowie. */
-    const czysty = String(tekst).replace(/\r/g, '')
-      .replace(/(^|[\t\n])"((?:[^"]|"")*)"(?=[\t\n]|$)/g, (_, przed, w) => przed + w.replace(/""/g, '"').replace(/\s*[\n\t]+\s*/g, ', '));
-    const wiersze = czysty.split('\n')
-      .filter((w) => w.trim() && !/^\s*\|?[\s:|-]+\|?\s*$/.test(w))
-      .map((w) => (w.indexOf('\t') > -1 ? w.split('\t') : w.trim().replace(/^\||\|$/g, '').split('|'))
-        .map((k) => k.trim()));
-    if (wiersze.length < 2) throw new Error('Za mało wierszy - skopiuj nagłówek razem z odpowiedziami.');
-
-    const naglowek = wiersze[0].map((k) => u.klucz(k));
-    const kol = (frazy) => {
-      for (let i = 0; i < naglowek.length; i++) {
-        if (frazy.some((f) => naglowek[i].indexOf(f) > -1)) return i;
-      }
-      return -1;
-    };
-    const iKlub = kol(['nazwa zespolu', 'nazwa klubu']);
-    if (iKlub === -1) throw new Error('Nie znalazłem kolumny „Nazwa zespołu”.');
-    const iMiejsc = kol(['miejscowosc']);
-    const iMail = kol(['mail']);
-    const iTrener = kol(['imie i nazwisko']);
-    const iDaneFak = kol(['dane do faktury']);
-    const iFak = naglowek.indexOf('faktura');
-    const iZaw = kol(['ilosc zawodnik', 'ilosc zawodnicz']);
-    const iSztab = kol(['sztabu']);
-    const iKier = naglowek.findIndex((n) => n.indexOf('kierowc') > -1 && n.indexOf('sztabu') === -1);
-    const iTel = kol(['telefon']);
-    const iForma = kol(['forma uczestnictwa']);
-    const iKat = kol(['kategoria wiekowa']);
-
-    const liczba = (v) => {
-      const m = /\d+/.exec(String(v || ''));
-      return m ? Number(m[0]) : null;
-    };
-
-    return wiersze.slice(1).map((w) => {
-      const klub = w[iKlub] || '';
-      if (!klub) return null;
-      const forma = u.klucz(w[iForma] || '');
-      let przyjazd = '';
-      Object.keys(FORMA_UCZESTNICTWA).forEach((f) => {
-        if (forma.indexOf(f) > -1) przyjazd = FORMA_UCZESTNICTWA[f];
-      });
-      const kat = u.klucz(w[iKat] || '');
-      let grupa = '';
-      if (iKat > -1 && kat.indexOf('2014') > -1 && kat.indexOf('2016') === -1) grupa = 'Dziewczęta 2014';
-      else if (iKat > -1 && kat.indexOf('2016') > -1 && kat.indexOf('2014') === -1) grupa = 'Dziewczęta 2016';
-
-      const surowaLiczba = iZaw > -1 ? String(w[iZaw] || '') : '';
-      return {
-        klub: klub,
-        miejscowosc: iMiejsc > -1 ? String(w[iMiejsc] || '').trim() : '',
-        liczbaZawodnikow: liczba(surowaLiczba),
-        niepewnaLiczba: !!surowaLiczba && !/^\d+$/.test(surowaLiczba.trim()),
-        surowaLiczba: surowaLiczba,
-        liczbaSztabu: iSztab > -1 ? liczba(w[iSztab]) : null,
-        kierowca: iKier > -1 ? /^tak/i.test(String(w[iKier] || '').trim()) : null,
-        email: iMail > -1 && String(w[iMail] || '').indexOf('@') > -1 ? w[iMail].trim() : '',
-        trener: iTrener > -1 ? String(w[iTrener] || '').trim() : '',
-        daneFaktury: iDaneFak > -1 && (iFak === -1 || /^tak/i.test(w[iFak] || '')) && /[a-z0-9]/i.test(w[iDaneFak] || '') ? w[iDaneFak] : '',
-        telefon: iTel > -1 ? String(w[iTel] || '').trim() : '',
-        przyjazd: przyjazd,
-        grupa: grupa
-      };
-    }).filter(Boolean);
-  }
+  /* ---------- odpowiedzi z formularzy (js/formularze.js) ---------- */
 
   /* Dopasowanie po mailu trenera, potem po nazwie klubu: najpierw dokładne, potem zawieranie w jedną i drugą stronę. */
   function dopasuj(wiersz, zespoly) {
@@ -461,7 +244,7 @@ PC.widoki.zespoly = (function () {
     return { zespol: null, pewne: false };
   }
 
-  /* Odpowiedzi trafiają do zespołów: pary to [{wiersz, zespol albo null}]. Wspólne dla wklejonego arkusza i js/formularze.js. */
+  /* Odpowiedzi trafiają do zespołów: pary to [{wiersz, zespol albo null}]. */
   function uzupelnij(db, pary, ilosciowy, turniejId) {
     const wynik = { uzupelnione: 0, dodane: 0 };
     pary.forEach((p) => {
@@ -488,92 +271,6 @@ PC.widoki.zespoly = (function () {
       z[ilosciowy ? 'deklaracjaKoncowa' : 'deklaracjaPoczatkowa'] = true;
     });
     return wynik;
-  }
-
-  function wklejFormularz() {
-    const u = U(), s = S();
-    const turnieje = s.turniejeChrono();
-    let wybrany = filtrTurnieju || (s.aktywnyTurniej() || turnieje[0] || {}).id || '';
-
-    u.modal({
-      tytul: 'Odpowiedzi z formularza',
-      szeroki: true,
-      tresc:
-        '<div class="pole pole--pelna"><label for="fi-rodzaj">Formularz</label><select id="fi-rodzaj">' +
-        '<option value="rejestracyjny">Rejestracyjny</option><option value="ilosciowy">Ilościowy</option></select></div>' +
-        '<div class="pole pole--pelna"><label for="fi-turniej">Turniej</label><select id="fi-turniej">' +
-        turnieje.map((t) => '<option value="' + t.id + '"' + (wybrany === t.id ? ' selected' : '') + '>' +
-          u.esc(u.etykietaTurnieju(t)) + '</option>').join('') +
-        '</select></div>' +
-        '<div class="pole pole--pelna"><label for="fi-wklejka">Odpowiedzi</label>' +
-        '<textarea id="fi-wklejka" rows="8" placeholder="Wklej arkusz odpowiedzi razem z nagłówkiem"></textarea></div>' +
-        '<div id="fi-podsumowanie"></div>',
-      stopka:
-        '<span class="rozpychacz"></span>' +
-        '<button class="btn btn--cichy" data-zamknij>Anuluj</button>' +
-        '<button class="btn btn--glowny" id="fi-wczytaj" disabled>Uzupełnij</button>',
-      poOtwarciu(root) {
-        const pole = root.querySelector('#fi-wklejka');
-        const sel = root.querySelector('#fi-turniej');
-        const podsum = root.querySelector('#fi-podsumowanie');
-        const przycisk = root.querySelector('#fi-wczytaj');
-        let pary = [];
-
-        const przelicz = () => {
-          if (!pole.value.trim()) { podsum.innerHTML = ''; przycisk.disabled = true; return; }
-          try {
-            const zespoly = s.zespolyTurnieju(sel.value);
-            const dane = parsujFormularz(pole.value);
-            pary = dane.map((w) => Object.assign({ wiersz: w }, dopasuj(w, zespoly)));
-            const trafione = pary.filter((p) => p.zespol);
-            const nowe = pary.filter((p) => !p.zespol);
-            const niepewne = trafione.filter((p) => !p.pewne || p.wiersz.niepewnaLiczba);
-
-            podsum.innerHTML =
-              '<div class="notka"><strong>' + trafione.length + ' z ' + pary.length +
-              '</strong> wierszy pasuje do zespołów tej edycji.' +
-              (nowe.length ? ' <strong>' + nowe.length + '</strong> bez pary.' : '') +
-              '</div>' +
-              (niepewne.length
-                ? '<ul class="lista-prosta">' + niepewne.map((p) =>
-                  '<li><i class="kropka kropka--pilne"></i><div><div class="mocne">' +
-                  u.esc(p.wiersz.klub) + (p.zespol && !p.pewne ? ' → ' + u.esc(p.zespol.klub) : '') + '</div>' +
-                  '<div class="male przygaszone">' +
-                  (p.wiersz.niepewnaLiczba ? 'liczba zawodników wpisana słownie: „' +
-                    u.esc(p.wiersz.surowaLiczba) + '” - wezmę ' + p.wiersz.liczbaZawodnikow + '. ' : '') +
-                  (p.zespol && !p.pewne ? 'nazwa dopasowana z przybliżenia - sprawdź.' : '') +
-                  '</div></div></li>').join('') + '</ul>'
-                : '') +
-              (nowe.length
-                ? '<ul class="lista-prosta">' + nowe.map((p) => '<li><i class="kropka kropka--pilne"></i><div style="flex:1"><div class="mocne">' +
-                  u.esc(p.wiersz.klub) + '</div><select data-para="' + pary.indexOf(p) + '" aria-label="Zespół dla: ' + u.esc(p.wiersz.klub) + '">' +
-                  '<option value="">Dodaj jako nowy zespół</option>' + zespoly.filter((z) => !trafione.some((x) => x.zespol.id === z.id))
-                  .map((z) => '<option value="' + z.id + '">To jest: ' + u.esc(z.klub) + '</option>').join('') + '</select></div></li>').join('') + '</ul>'
-                : '');
-            podsum.querySelectorAll('[data-para]').forEach((x) => {
-              x.onchange = () => { pary[Number(x.getAttribute('data-para'))].zespol = s.znajdz('zespoly', x.value) || null; };
-            });
-            przycisk.disabled = !pary.length;
-          } catch (e) {
-            podsum.innerHTML = '<div class="alert alert--pilne"><span>' + u.esc(e.message) + '</span></div>';
-            przycisk.disabled = true;
-          }
-        };
-
-        pole.oninput = przelicz;
-        pole.onpaste = () => setTimeout(przelicz, 0);
-        sel.onchange = przelicz;
-
-        przycisk.onclick = () => {
-          const turniejId = sel.value;
-          let wynik = {};
-          s.zmien((db) => { wynik = uzupelnij(db, pary, root.querySelector('#fi-rodzaj').value === 'ilosciowy', turniejId); });
-          u.zamknijModal();
-          u.toast('Uzupełnione: ' + wynik.uzupelnione +
-            (wynik.dodane ? ', dopisane nowe: ' + wynik.dodane : '') + '.');
-        };
-      }
-    });
   }
 
   /* ---------- eksport ---------- */
@@ -630,8 +327,6 @@ PC.widoki.zespoly = (function () {
 
     let html = '<div class="filtry">' +
       '<button class="btn btn--glowny" id="nowy-zespol">+ Nowy zespół</button>' +
-      '<button class="btn" id="wklej">Wklej z arkusza</button>' +
-      '<button class="btn" id="wklej-formularz">Odpowiedzi z formularza</button>' +
       '<input type="search" id="f-szukaj" placeholder="Szukaj klubu albo maila…" value="' + u.esc(szukaj) + '">' +
       '<select id="f-turniej"><option value="">Wszystkie roczniki</option>' +
       turnieje.map((t) => '<option value="' + t.id + '"' + (filtrTurnieju === t.id ? ' selected' : '') + '>' +
@@ -644,8 +339,6 @@ PC.widoki.zespoly = (function () {
     root.innerHTML = html;
 
     root.querySelector('#nowy-zespol').onclick = () => nowy();
-    root.querySelector('#wklej').onclick = wklejZArkusza;
-    root.querySelector('#wklej-formularz').onclick = wklejFormularz;
     const sz = root.querySelector('#f-szukaj');
     sz.oninput = () => { szukaj = sz.value; rysujListe(root); };
     const ft = root.querySelector('#f-turniej');
@@ -682,10 +375,8 @@ PC.widoki.zespoly = (function () {
     if (!s.stan().zespoly.length) {
       cel.innerHTML = '<div class="karta">' + u.pusto(
         'Nie ma jeszcze zespołów.',
-        '<button class="btn btn--glowny" id="pusty-dodaj">+ Nowy zespół</button> ' +
-        '<button class="btn" id="pusty-wklej">Wklej z arkusza</button>') + '</div>';
+        '<button class="btn btn--glowny" id="pusty-dodaj">+ Nowy zespół</button>') + '</div>';
       cel.querySelector('#pusty-dodaj').onclick = () => nowy();
-      cel.querySelector('#pusty-wklej').onclick = wklejZArkusza;
       return;
     }
 
@@ -903,6 +594,6 @@ PC.widoki.zespoly = (function () {
   return {
     tytul: 'Zapisy',
     podtytul: 'Formularze i zgłoszenia, rocznik po roczniku',
-    render, nowy, edytuj, eksportCSV, statusZnacznik, wplataZnacznik, wklejFormularz, dopasuj, uzupelnij
+    render, nowy, edytuj, eksportCSV, statusZnacznik, wplataZnacznik, dopasuj, uzupelnij
   };
 })();

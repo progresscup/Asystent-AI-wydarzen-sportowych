@@ -96,7 +96,8 @@ PC.widoki.profil = (function () {
   function kompletnosc(p) {
     const wym = WSZYSTKIE.filter((f) => f.wym);
     const ok = wym.filter((f) => String(p[f.k] || '').trim());
-    return { ok: ok.length, z: wym.length, brak: wym.filter((f) => !String(p[f.k] || '').trim()).map((f) => f.e) };
+    return { ok: ok.length, z: wym.length, brak: wym.filter((f) => !String(p[f.k] || '').trim()).map((f) => f.e),
+      pole: (wym.find((f) => !String(p[f.k] || '').trim()) || {}).k };      /* pierwsze puste pole: tam prowadzi „Na dziś” */
   }
 
   /* ---------- dorobek, który rośnie sam ----------
@@ -446,23 +447,13 @@ PC.widoki.profil = (function () {
       .then((r) => r.json())
       .then((d) => {
         krsCzytam = '';
-        S().zmien((db) => {
-          const n = Object.assign({}, db.profil, { krsPodpis: Object.assign({ klucz: klucz, obszar: {} }, d) });
-          /* siedziba z odpisu uzupełnia puste pola obszaru, wpisanych ręcznie nie rusza */
-          const o = n.krsPodpis.obszar;
-          if (o.wojewodztwo && (!n.wojewodztwo || n.wojewodztwo === o.wojewodztwo)) {
-            n.wojewodztwo = o.wojewodztwo;
-            if (!n.powiat || n.powiat === o.powiat) { n.powiat = o.powiat; n.gmina = n.gmina || o.gmina; }
-          }
-          db.profil = n;
-        });
-        PC.patronaty.szukaj();
+        PC.siedziba.trzymajPole(() => S().zmien((db) => { db.profil = Object.assign({}, db.profil, { krsPodpis: Object.assign({ klucz: klucz, obszar: {} }, d) }); }));
       })
       .catch(() => { krsCzytam = ''; });
   }
 
   /* ---------- powiat i gmina ----------
-     Listy zależą od województwa i powiatu. Przy wpisanym KRS panel sam wstawia siedzibę z odpisu. */
+     Listy zależą od województwa i powiatu. Wstawia je sam js/siedziba.js, z KRS albo z adresu. */
   let obszary = { powiaty: [], gminy: [] };
   let obszaryKlucz = '';
 
@@ -565,7 +556,7 @@ PC.widoki.profil = (function () {
       /* powiaty i gminy przychodzą z serwera; wybrana wartość stoi na liście także przed ich wczytaniem */
       const opcje = f.obszar ? [''].concat(obszary[f.obszar].indexOf(w) === -1 && w ? [w] : [], obszary[f.obszar]) : f.opcje;
       wejscie = '<select id="' + id + '" data-k="' + f.k + '">' +
-        opcje.map((o) => '<option value="' + u.esc(o) + '"' + (o === w ? ' selected' : '') + '>' + u.esc(o || 'wybierz') + '</option>').join('') +
+        (f.k === 'gmina' && PC.siedziba.opcje().length ? PC.siedziba.listaHTML() : opcje.map((o) => '<option value="' + u.esc(o) + '"' + (o === w ? ' selected' : '') + '>' + u.esc(o || 'wybierz') + '</option>').join('')) +
         '</select>';
     } else {
       wejscie = '<input id="' + id + '" data-k="' + f.k + '" type="' + (f.typ || 'text') + '" value="' + u.esc(w) +
@@ -585,7 +576,7 @@ PC.widoki.profil = (function () {
     const m = /^#\/profil\?pole=(\w+)$/.exec(location.hash);
     if (m) { cel = { pole: m[1], doKiedy: Date.now() + 3000 }; history.replaceState(null, '', '#/profil'); }
     if (!cel || Date.now() > cel.doKiedy) return;
-    const el = root.querySelector('[data-k="' + cel.pole + '"]');
+    const el = root.querySelector('[data-k="' + cel.pole + '"], [data-lista="' + cel.pole + '"] input');
     if (el) { el.focus({ preventScroll: true }); setTimeout(() => el.scrollIntoView({ block: 'center' }), 0); }   /* po rysowaniu panel wraca na górę strony */
   }
 
@@ -611,7 +602,7 @@ PC.widoki.profil = (function () {
     root.innerHTML = html;
 
     root.querySelectorAll('[data-k]').forEach((el) => {
-      const zapisz = () => zapiszPole(el.getAttribute('data-k'), el.value, el.tagName === 'SELECT');
+      const zapisz = () => el.id === 'pr-gmina' && PC.siedziba.opcje().length ? PC.siedziba.wybierz(el.value) : zapiszPole(el.getAttribute('data-k'), el.value, el.tagName === 'SELECT');
       el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'blur', zapisz);
     });
     root.querySelectorAll('[data-lista]').forEach(podepnijListe);
@@ -621,7 +612,8 @@ PC.widoki.profil = (function () {
     ustawKursor(root);
     ocenJEV();
     odczytajKRS(false);
-    wczytajObszary(() => { if (location.hash.indexOf('#/profil') === 0) render(root); });
+    PC.siedziba.ustal();
+    wczytajObszary(() => { if (location.hash.indexOf('#/profil') === 0) PC.siedziba.trzymajPole(() => render(root)); });
     root.querySelector('#pr-logo').onclick = wybierzLogo;
     const usun = root.querySelector('#pr-logo-usun');
     if (usun) usun.onclick = () => S().zmien((db) => { db.profil = Object.assign({}, db.profil, { logo: '' }); });
@@ -677,6 +669,7 @@ PC.widoki.profil = (function () {
     else cichoZmien(zmiana);
     PC.marka && PC.marka.odswiez();
     if (klucz === 'krs' || klucz === 'osoba') odczytajKRS(false);
+    PC.siedziba.ustal();
     if (klucz === 'powiat' || klucz === 'gmina') PC.patronaty.szukaj();
     odswiezOcene();
     ocenJEV(true);

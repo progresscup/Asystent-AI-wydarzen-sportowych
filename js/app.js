@@ -182,6 +182,7 @@
     U.$('#org').setAttribute('aria-expanded', String(!!U.$('#org-lista')));
     document.querySelectorAll('#nav-ustawienia, #pasek-ustawienia').forEach((x) => x.classList.toggle('is-aktywny', aktywny === 'ustawienia'));
     document.querySelectorAll('#nawigacja select.wybor-eventu').forEach((w) => { w.onchange = () => PC.store.ustawAktywny(w.value); });
+    PC.nadzis.odswiez();
   }
 
   /* zakładki z cichym zapisem same proszą o odświeżenie menu */
@@ -242,6 +243,8 @@
     if (!location.hash) location.hash = '#/profil';
     rysuj();
     PC.poczta.start();
+    PC.nadzis.start();
+    PC.aktualizacja.start();
 
     /* ostrzeżenie, gdy przeglądarka nie pozwala zapisywać danych */
     try {

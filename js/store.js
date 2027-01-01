@@ -198,7 +198,7 @@ PC.store = (function () {
      (id z PC.seed.pozycjeChecklisty) i raz zakłada się dla każdego turnieju. Skasowana nie wraca,
      bo turniej ma znacznik. Dawna mapa `checklista` służy już tylko do przeniesienia starych odhaczeń. */
   function rozpiszChecklisty(d) {
-    let zmiana = false;
+    let zmiana = PC.seed.przejdzNaWzor(d);
     const wzor = PC.seed.pozycjeChecklisty();
     d.turnieje.forEach((t) => {
       if (!t.dataOd) return;
@@ -214,7 +214,7 @@ PC.store = (function () {
         d.zadania.forEach((z) => {
           const p = z.turniejId === t.id && z.poz && wzor.find((x) => x.id === z.poz);
           if (!p) return;
-          const termin = PC.util.przesun(t.dataOd, -p.dni);
+          const termin = PC.seed.terminPozycji(t, p);
           if (!z.zrobione && z.termin === z.terminWzor) {
             z.termin = termin;
           }
@@ -427,6 +427,10 @@ PC.store = (function () {
     zapisz();
   }
 
+  /* dodanie i usunięcie bez przerysowania całego widoku: ekran odświeża sam swoją listę */
+  function dodajCicho(kolekcja, rekord) { stan()[kolekcja].push(rekord); zapisz(); }
+  function usunCicho(kolekcja, id) { const d = stan(); d[kolekcja] = d[kolekcja].filter((x) => x.id !== id); zapisz(); }
+
   function znajdz(kolekcja, id) {
     return stan()[kolekcja].find((x) => x.id === id) || null;
   }
@@ -519,6 +523,13 @@ PC.store = (function () {
   }
 
   /* ---------- zadania ---------- */
+
+  /* Kolejność zadań: termin, a w tym samym dniu miejsce na liście organizatora; bez terminu na końcu. */
+  function poKolei(lista) {
+    const miejsce = {}, nr = (z) => miejsce[z.poz] === undefined ? 999 : miejsce[z.poz];
+    PC.seed.pozycjeChecklisty().forEach((p, i) => { miejsce[p.id] = i; });
+    return lista.slice().sort((a, b) => String(a.termin || '9999').localeCompare(String(b.termin || '9999')) || nr(a) - nr(b));
+  }
 
   function zadaniaOtwarte() {
     return stan().zadania.filter((z) => !z.zrobione && !poTurnieju(z));
@@ -794,7 +805,7 @@ PC.store = (function () {
     dodaj, aktualizuj, aktualizujCicho, usun, znajdz, potrzeba, wyczyscKalendarz,
     turniejeChrono, najblizszyTurniej, aktywnyTurniej, ustawAktywny, zespolyTurnieju, bilansTurnieju,
     statusPozycji, pozycjeDoZamowienia, ruchMagazynowy,
-    zadaniaOtwarte, zadaniaSpoznione, kluby, alerty,
+    dodajCicho, usunCicho, poKolei, zadaniaOtwarte, zadaniaSpoznione, kluby, alerty,
     KOLUMNY, statusZadania, ustawStatusZadania,
     pozycjeDnia, pozycjeZakresu, przelaczPozycje,
     eksportJSON, importJSON, wyczysc, czyNowa: () => nowa,

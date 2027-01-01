@@ -15,7 +15,7 @@ PC.patronaty = (function () {
     return { woj: p.wojewodztwo || '', powiat: p.powiat || '', gmina: p.gmina || '', krs: p.krs || '' };
   }
 
-  /* Bez powiatu i numeru KRS nie wiadomo, czyj to teren. */
+  /* Bez powiatu i numeru KRS nie wiadomo, czyj to teren. Obszar ustala js/siedziba.js. */
   function gotowe() { const o = obszar(); return !!((o.woj && o.powiat) || o.krs.replace(/\D/g, '').length >= 9); }
 
   function post(reszta) {
@@ -152,7 +152,9 @@ PC.patronaty = (function () {
     if (!korzen || !korzen.isConnected) return;
     const u = U();
     let h = blad ? '<div class="notka">' + u.znacznik('uwaga', 'czerwony') + ' ' + u.esc(blad) + '</div>' : '';
-    if (!gotowe() || (dane && !dane.instytucje.length)) {
+    if (PC.siedziba.opcje().length) {
+      h += '<div class="karta pusty"><p class="opis">Wybierz gminę w profilu organizatora.</p><a class="btn btn--glowny" href="#/profil?pole=gmina">Uzupełnij profil</a></div>';
+    } else if (!gotowe() || (dane && !dane.instytucje.length)) {
       h += '<div class="karta pusty"><p class="opis">Formularze patronatów dobierają się po numerze KRS albo gminie.</p><a class="btn btn--glowny" href="#/profil?pole=krs">Uzupełnij profil</a></div>';
     } else if (dane) h += '<div class="pt-lista">' + dane.instytucje.map(instytucjaHTML).join('') + '</div>';
     else if (!blad) h += '<div class="karta"><p class="opis">Sprawdzam instytucje…</p></div>';
@@ -163,13 +165,13 @@ PC.patronaty = (function () {
     korzen.querySelectorAll('[data-pismo]').forEach((b) => {
       b.onclick = () => {
         const i = dane.instytucje.find((x) => x.klucz === b.getAttribute('data-pismo')), a = (i.zasady || {}).adresat;
-        PC.widoki.asystent.pismoDo(a ? a.tekst.replace(/,\s+/g, '\n') : i.nazwa + (i.klucz.indexOf('gmina') === 0 ? ' Gminy ' + i.gdzie.replace(/\s*\(.*\)$/, '') : ''));
+        PC.widoki.asystent.pismoDo(a ? a.tekst.replace(/,\s+/g, '\n') : i.nazwa + (i.klucz.indexOf('gmina') === 0 ? ' Gminy ' + i.gdzie.replace(/^gmina /, '') : ''));
       };
     });
     korzen.querySelectorAll('details').forEach((d) => { d.ontoggle = () => { rozwiniete[d.getAttribute('data-klucz')] = d.open; }; });
   }
 
-  function render(root) { korzen = root; rysuj(); szukaj(); historia(); }
+  function render(root) { korzen = root; PC.siedziba.ustal(); rysuj(); szukaj(); historia(); }
 
   return { render: render, szukaj: szukaj };
 })();

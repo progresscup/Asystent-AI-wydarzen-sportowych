@@ -1,7 +1,7 @@
 /* Widok: Organizer - rozpiski dla ekipy i trenerów: pizza, obiady, kolacje, aquapark, zdjęcia, szatnie, transporty.
-   Panel sam rozdziela drużyny na tury tak, żeby nie wypadały w czasie meczu
-   ani innej rozpiski. Sekcja bez poprawek liczy się z danych za każdym razem, poprawiona trzyma układ organizatora.
-   Zapis: turniej.organizer = {lista: [id], sekcje: {id: {tytul, kolumny: [{godz, nazwa, blok, d: [drużyny]}], ...}}}. */
+   Wszystko wynika z harmonogramu: dni, godziny i liczba tur wychodzą z przerw między meczami drużyn. Sekcja bez poprawek liczy się
+   z meczów za każdym razem. Poprawiona trzyma układ organizatora, a po zmianie meczów przenosi drużyny, którym tura wypadła w czasie gry.
+   Zapis: turniej.organizer = {lista: [id], mozliwe: [id], sekcje: {id: {tytul, kolumny: [{godz, nazwa, d: [drużyny]}], znane, plan}}}. */
 
 window.PC = window.PC || {};
 PC.widoki = PC.widoki || {};
@@ -13,117 +13,145 @@ PC.widoki.organizer = (function () {
   const L = () => PC.slajdy;
 
   let otwarta = '';
+  const RZYM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
-  /* czas: ile minut zajmuje drużynie, dzien: 0 pierwszy dzień, -1 dzień przed, 1 ostatni */
-  const SEKCJE = {
-    pizza: { tytul: 'Pizza', slowo: 'Pizza', dzien: -1, czas: 30, godz: ['19:30', '20:00', '20:30'], dwaDni: true },
-    obiad: { tytul: 'Obiady', slowo: 'Obiad', dzien: 0, czas: 30, godz: ['12:00', '12:20', '12:40', '13:00', '13:20', '13:40'] },
-    kolacja: { tytul: 'Kolacje', slowo: 'Kolacja', dzien: 0, czas: 30, godz: ['17:30', '18:00', '19:10', '19:30', '19:50'], dwaDni: true },
-    aquapark: { tytul: 'Aquapark', slowo: 'Aquapark', dzien: 0, czas: 60, godz: ['15:00', '16:00', '19:30', '19:50', '20:20'], dwaDni: true },
-    zdjecia: { tytul: 'Zdjęcia', slowo: '', dzien: 0, czas: 10 },
-    obiad2: { tytul: 'Obiad niedziela', slowo: 'Obiad', dzien: 1, czas: 30, godz: ['12:00', '12:20', '12:40', '13:00', '13:20', '13:40'], dwaDni: true },
-    szatnie: { tytul: 'Podział szatni', typ: 'szatnie' },
-    transport: { tytul: 'Transporty', slowo: '', typ: 'transport', dodatkowa: true }
-  };
+  /* Rozpiski, które wynikają z dni i godzin meczów. dzien: numer dnia turnieju, -1 dzień przed; czas: ile minut zajmuje drużynie. */
+  function rozpiski(d) {
+    const w = { pizza: { tytul: 'Pizza', slowo: 'Pizza', dzien: -1, czas: 30, dodatkowa: !d.zPiatku.length } }, ost = d.dni.length - 1;
+    const nazwa = (s, mn, i, ile) => ile > 1 ? s + ' ' + String(d.dni[i].dzien || 'dzień ' + (i + 1)).toLowerCase() : mn;
+    const obiady = d.dni.map((x, i) => i).filter((i) => { const g = d.gra[i]; return ost > 0 || !g || (g.od < 780 && g.do > 720); });      /* jednodniowy turniej do południa albo po południu nie ma obiadu */
+    d.dni.forEach((x, i) => {
+      const ob = i === 0 ? 'obiad' : i === ost ? 'obiad2' : 'obiad_d' + i, kol = i ? 'kolacja_d' + i : 'kolacja';
+      if (obiady.indexOf(i) !== -1) w[ob] = { tytul: nazwa('Obiad', 'Obiady', i, obiady.length), slowo: 'Obiad', rodzaj: 'obiad', dzien: i, czas: 30, od: 690, do: 920, cel: d.gra[i] ? Math.max(700, Math.min(770, d.gra[i].do + 30)) : 770 };
+      if (i < ost) w[kol] = { tytul: nazwa('Kolacja', 'Kolacje', i, ost), slowo: 'Kolacja', rodzaj: 'kolacja', dzien: i, czas: 30, od: 1040, do: 1270, cel: 1110 };
+      if (!i && ost) w.aquapark = { tytul: 'Aquapark', slowo: 'Aquapark', dzien: 0, czas: 60, od: 840, do: 1250, cel: 1020, poMeczach: true };
+      if (!i) w.zdjecia = { tytul: 'Zdjęcia', slowo: '', dzien: 0, czas: 10, od: d.gra[0] ? d.gra[0].od - 20 : 480, do: d.gra[0] ? d.gra[0].do : 1080, cel: 720 };
+    });
+    w.szatnie = { tytul: 'Podział szatni', typ: 'szatnie', dzien: 0 };
+    w.transport = { tytul: 'Transporty', slowo: '', typ: 'transport', dodatkowa: true };
+    return w;
+  }
 
   const krotko = (n) => String(n || '').replace(/^Grupa (\S{1,2}), (\d+)\. miejsce$/, '$2$1');
 
   /* ---------- dane turnieju ---------- */
 
-  function dane(t) {
-    const p = PC.widoki.harmonogram.plan(t), zapisane = S().stan().mecze.filter((m) => m.turniejId === t.id && m.godzina);
-    const lista = K().sortuj(t, zapisane.length ? zapisane : p.nazwy.length > 1 ? K().uloz(p).mecze : []), dni = K().dni(t), u = U();
-    const dnia = (i) => { const d = dni[i]; return lista.filter((m) => !m.dzien || u.klucz(m.dzien) === u.klucz(d.dzien)); };
+  /* lista i plan: gdy woła harmonogram, liczymy z jego meczów, a nie z zapisanych */
+  function dane(t, zMeczow, zPlanem) {
+    const p = zPlanem || PC.widoki.harmonogram.plan(t), zapisane = S().stan().mecze.filter((m) => m.turniejId === t.id && m.godzina);
+    const lista = K().sortuj(t, zMeczow || (zapisane.length ? zapisane : p.nazwy.length > 1 ? K().uloz(p).mecze : [])), dni = K().dni(t), u = U();
+    const dnia = dni.map((d) => lista.filter((m) => K().minuty(m.godzina) !== null && (!m.dzien || u.klucz(m.dzien) === u.klucz(d.dzien))));
     /* godziny meczów drużyny; miejsca z grup („Grupa A, 1. miejsce”) liczą się jak drużyny */
     const graja = (l) => { const w = {}; l.forEach((m) => [m.zespolA, m.zespolB].forEach((n) => { const k = krotko(n); (w[k] = w[k] || []).push(K().minuty(m.godzina)); })); return w; };
-    const pierwszy = dnia(0), ostatni = dni.length > 1 ? dnia(dni.length - 1) : [];
-    const kolej = K().grupy(pierwszy.length ? pierwszy : lista).reduce((a, g) => a.concat(g.druzyny.map(krotko)), []), nazwy = Array.from(new Set(kolej.concat(p.nazwy)));
-    const drugie = Array.from(new Set(ostatni.reduce((a, m) => a.concat(krotko(m.zespolA), krotko(m.zespolB)), []))).filter((n) => zapisane.length && nazwy.indexOf(n) !== -1 || /^\d+[A-P]$/.test(n))
-      .sort((a, b) => a.localeCompare(b, 'pl', { numeric: true }));
-    const miejsca = drugie.filter((n) => /^\d+[A-P]$/.test(n));      /* znane są tylko miejsca z grup, więc one zastępują nazwy */
-    return { p: p, zapisane: zapisane.length > 0, ramy: PC.widoki.harmonogram.planRamowy(t, lista), ileDni: dni.length, dwaDni: dni.length > 1, nazwy: nazwy, drugie: miejsca.length ? miejsca : drugie, mecz: p.mecz, dzien: { '0': graja(pierwszy), '1': graja(ostatni) }, przyklad: p.przyklad && !zapisane.length };
+    const kolej = K().grupy(dnia[0].length ? dnia[0] : lista).reduce((a, g) => a.concat(g.druzyny.map(krotko)), []), nazwy = Array.from(new Set(kolej.concat(p.nazwy)));
+    /* pierwszego dnia są wszyscy, w następne ci, którzy grają; gdy znane są tylko miejsca z grup, one zastępują nazwy */
+    const kto = dnia.map((l, i) => {
+      if (!i) return nazwy;
+      const w = Array.from(new Set(l.reduce((a, m) => a.concat(krotko(m.zespolA), krotko(m.zespolB)), []))).filter((n) => zapisane.length && nazwy.indexOf(n) !== -1 || /^\d+[A-P]$/.test(n))
+        .sort((a, b) => a.localeCompare(b, 'pl', { numeric: true })), miejsca = w.filter((n) => /^\d+[A-P]$/.test(n));
+      return miejsca.length ? miejsca : w.length ? w : nazwy;
+    });
+    const gra = dnia.map((l) => { const g = l.map((m) => K().minuty(m.godzina)); return g.length ? { od: Math.min.apply(null, g), do: Math.max.apply(null, g) + p.mecz } : null; });
+    const zespoly = S().zespolyTurnieju(t.id).filter((z) => z.status !== 'Rezygnacja');
+    const d = { p: p, zapisane: zapisane.length > 0, dni: dni, nazwy: nazwy, kto: kto, gra: gra, mecz: p.mecz, dzien: dnia.map(graja), zespoly: zespoly,
+      zPiatku: zespoly.filter((z) => z.przyjazd === 'Od piątku').map((z) => z.klub).filter((n) => nazwy.indexOf(n) !== -1), przyklad: p.przyklad && !zapisane.length };
+    d.rozpiski = rozpiski(d);
+    return d;
   }
 
   /* ---------- propozycja ---------- */
 
-  /* Każda drużyna trafia do tury, która nie koliduje z jej meczem ani z tym, co już ma tego dnia; przy równym wyborze do najmniej licznej. */
-  function rozdziel(kto, godziny, czas, graja, mecz, zajete, nowe) {
-    const kol = godziny.map((g) => ({ godz: g, nazwa: '', d: [] })), zapas = Math.ceil(kto.length / godziny.length) + 1;
-    const wolne = (n, g) => { const m = K().minuty(g); return (graja[n] || []).every((x) => m + czas <= x - 10 || m >= x + mecz + 5) && (zajete[n] || []).every((z) => m + czas <= z[0] || m >= z[1]); };
-    const opcje = kto.map((n) => ({ n: n, o: kol.filter((k) => wolne(n, k.godz)) })).sort((a, b) => a.o.length - b.o.length);
-    opcje.forEach((x) => {
-      let o = x.o.filter((k) => k.d.length < zapas);
-      if (!o.length && nowe) {      /* brak miejsca: dochodzi późniejsza tura */
-        const g = K().minuty(kol[kol.length - 1].godz) + 30;
-        if (g <= 1290 && wolne(x.n, K().godzina(g))) { const nk = { godz: K().godzina(g), nazwa: '', d: [] }; kol.push(nk); opcje.forEach((y) => { if (wolne(y.n, nk.godz)) y.o.push(nk); }); o = [nk]; }
-      }
-      const k = (o.length ? o : x.o.length ? x.o : kol).reduce((a, b) => b.d.length < a.d.length ? b : a);
-      k.d.push(x.n); const m = K().minuty(k.godz); (zajete[x.n] = zajete[x.n] || []).push([m, m + czas]);
+  const zajmij = (zajete, n, m, czas) => { (zajete[n] = zajete[n] || []).push([m, m + czas]); };
+  const wolna = (n, m, b, d, zajete) => ((d.dzien[b.dzien] || {})[n] || []).every((x) => m + b.czas <= x - 10 || m >= x + d.mecz + 5) && (zajete[n] || []).every((z) => m + b.czas <= z[0] || m >= z[1]);
+
+  /* Tury wychodzą z przerw w grze: kolejna staje o godzinie, o której wolnych jest najwięcej drużyn bez tury, przy równym wyborze najbliżej `cel`.
+     Dzięki temu rozpiska ma tyle tur i takie godziny, jakich wymaga harmonogram. */
+  function tury(kto, b, d, zajete) {
+    if (!kto.length) return [];
+    const godziny = [], kol = [], limit = Math.max(3, Math.ceil(kto.length / Math.max(1, Math.min(6, Math.ceil(kto.length / 5))))), poGrze = {}, opcje = {};
+    for (let m = Math.ceil(b.od / 10) * 10; m <= b.do; m += 10) godziny.push(m);
+    kto.forEach((n) => {
+      const g = godziny.filter((m) => wolna(n, m, b, d, zajete)), ostatni = Math.max.apply(null, [0].concat((d.dzien[b.dzien] || {})[n] || [])), po = b.poMeczach ? g.filter((m) => m > ostatni) : [];
+      poGrze[n] = po.length ? po : g; opcje[n] = new Set(poGrze[n]);
     });
-    kol.forEach((k) => k.d.sort((a, b) => kto.indexOf(a) - kto.indexOf(b)));
-    return kol;
+    let reszta = kto.slice();
+    const wpisz = (k, n) => { k.d.push(n); zajmij(zajete, n, k.m, b.czas); reszta = reszta.filter((x) => x !== n); };
+    while (reszta.length) {
+      let naj = null;
+      godziny.forEach((m) => {
+        if (kol.some((k) => Math.abs(k.m - m) < 20)) return;
+        const l = reszta.filter((n) => opcje[n].has(m)), ile = Math.min(limit, l.length);
+        if (ile && (!naj || ile > naj.ile || ile === naj.ile && Math.abs(m - b.cel) < Math.abs(naj.m - b.cel))) naj = { m: m, ile: ile, l: l };
+      });
+      if (!naj || naj.ile < 3) {      /* dla jednej czy dwóch drużyn nie otwieramy osobnej tury, gdy mieszczą się w innej */
+        reszta.slice().forEach((n) => { const k = kol.filter((x) => opcje[n].has(x.m) && x.d.length < limit + 2).sort((x, y) => x.d.length - y.d.length)[0]; if (k) wpisz(k, n); });
+        if (naj) naj.l = naj.l.filter((n) => reszta.indexOf(n) !== -1);
+        if (!naj || !naj.l.length) { if (naj && reszta.length) continue; break; }
+      }
+      const k = { m: naj.m, d: [] }; kol.push(k);
+      naj.l.sort((x, y) => opcje[x].size - opcje[y].size).slice(0, limit).forEach((n) => wpisz(k, n));
+    }
+    if (reszta.length && !kol.length) kol.push({ m: b.cel, d: [] });
+    reszta.slice().forEach((n) => wpisz(kol.filter((k) => opcje[n].has(k.m)).concat(kol).reduce((x, y) => y.d.length < x.d.length && opcje[n].has(y.m) === opcje[n].has(x.m) ? y : x), n));
+    return kol.sort((x, y) => x.m - y.m).map((k) => ({ godz: K().godzina(k.m), nazwa: '', d: k.d.sort((x, y) => kto.indexOf(x) - kto.indexOf(y)) }));
   }
   const poRowno = (kto, ile) => Array.from({ length: ile }, (_, i) => kto.slice(Math.round(i * kto.length / ile), Math.round((i + 1) * kto.length / ile)));
 
-  /* Godziny posiłków z planu ramowego w Harmonogramie, gdy organizator je tam poprawił: „12:00 - 14:00 Obiad” dzieli się na tury,
-     a lista godzin po przecinku to gotowe tury. Zwraca [[godziny], ...], po jednym wpisie na linię planu. */
-  function zPlanu(t, d, id) {
-    const s = SEKCJE[id], x = d.ramy.find((r) => r.id === (s.dzien < 0 ? 'przed' : 'd' + (s.dzien ? d.ileDni - 1 : 0)));
-    if (!x || x.zDanych) return [];
-    return x.tekst.split('\n').filter((l) => new RegExp(s.slowo, 'i').test(l)).map((l) => {
-      const g = (l.match(/\d{1,2}:\d{2}/g) || []).map(K().minuty).filter((m) => m !== null), ile = (s.godz || []).length;
-      if (g.length === 2 && /\d\s*[-–]\s*\d/.test(l)) {
-        const krok = Math.max(20, Math.floor((g[1] - g[0] - 20) / Math.max(1, ile - 1) / 10) * 10), w = [];
-        for (let m = g[0]; m <= g[1] - 20 && w.length < ile; m += krok) w.push(m);
-        return (w.length ? w : [g[0]]).map(K().godzina);
-      }
-      return (g.length === 1 ? Array.from({ length: Math.min(ile, 4) }, (_, i) => g[0] + i * 20) : g).filter((m) => m < 1440).map(K().godzina);
-    }).filter((g) => g.length);
-  }
-
-  function propozycja(t) {
-    const d = dane(t), tury = (id) => zPlanu(t, d, id)[0] || SEKCJE[id].godz, w = {}, zajete = {}, moje = (t.organizer || {}).sekcje || {}, zespoly = S().zespolyTurnieju(t.id).filter((z) => z.status !== 'Rezygnacja');
+  function propozycja(t, d) {
+    const w = {}, moje = (t.organizer || {}).sekcje || {}, zajete = d.dni.map(() => ({})), R = d.rozpiski;
+    const zCzasem = Object.keys(R).filter((id) => R[id].dzien >= 0 && R[id].czas && id !== 'zdjecia');
     /* ręcznie poprawione rozpiski też zajmują drużynom czas */
-    ['obiad', 'kolacja', 'aquapark'].forEach((id) => (moje[id] ? moje[id].kolumny : []).forEach((k) => { const m = K().minuty(k.godz); if (m !== null) k.d.forEach((n) => (zajete[n] = zajete[n] || []).push([m, m + SEKCJE[id].czas])); }));
-    const zPiatku = zespoly.filter((z) => z.przyjazd === 'Od piątku').map((z) => z.klub).filter((n) => d.nazwy.indexOf(n) !== -1);
-    w.pizza = { kolumny: poRowno(zPiatku, tury('pizza').length).map((x, i) => ({ godz: tury('pizza')[i], nazwa: 'Tura ' + (['I', 'II', 'III', 'IV', 'V', 'VI'][i] || i + 1), d: x })) };
-    if (d.p.zmiany) {      /* jedni jedzą przed swoją zmianą, drudzy po niej */
-      const lit = K().LITERY.slice(0, d.p.ile), pol = lit.slice(0, Math.ceil(d.p.ile / 2)), g = {}, wp = zPlanu(t, d, 'obiad'), od = wp[1] ? K().minuty(wp[1][0]) : K().minuty(d.p.zmianaOd), wcz = wp[0] ? K().minuty(wp[0][0]) : 720;
-      Object.keys(d.p.druzyny).forEach((n) => { g[n] = d.p.druzyny[n]; });
-      K().grupy(S().stan().mecze.filter((m) => m.turniejId === t.id)).forEach((x) => x.druzyny.forEach((n) => { g[n] = x.nazwa; }));
-      const rano = d.nazwy.filter((n) => pol.indexOf(g[n]) !== -1), potem = d.nazwy.filter((n) => pol.indexOf(g[n]) === -1);
-      w.obiad = { kolumny: rozdziel(potem, [wcz, wcz + 30, wcz + 60].map(K().godzina), 30, d.dzien[0], d.mecz, zajete).map((k) => Object.assign(k, { blok: 0 }))
-        .concat(rozdziel(rano, [od, od + 20, od + 40].map(K().godzina), 30, d.dzien[0], d.mecz, zajete).map((k) => Object.assign(k, { blok: 1 }))) };
-    } else w.obiad = { kolumny: rozdziel(d.nazwy, tury('obiad').slice(0, Math.max(2, Math.min(6, Math.ceil(d.nazwy.length / 5)))), 30, d.dzien[0], d.mecz, zajete) };
-    ['kolacja', 'aquapark'].forEach((id) => { w[id] = { kolumny: rozdziel(d.nazwy, tury(id), SEKCJE[id].czas, d.dzien[0], d.mecz, zajete, true) }; });
-    w.zdjecia = { kolumny: (moje.obiad || w.obiad).kolumny.map((k) => ({ godz: k.godz, nazwa: 'Przed obiadem', d: k.d.slice() })) };
-    w.obiad2 = { kolumny: rozdziel(d.drugie, tury('obiad2'), 30, d.dzien[1], d.mecz, {}) };
-    w.szatnie = { kolumny: poRowno(d.nazwy, 5).map((x, i) => ({ godz: '', miejsce: ['Dół', 'Dół', 'Góra', 'Góra', 'Basen'][i], nazwa: ['Szatnia I', 'Szatnia II', 'Szatnia I', 'Szatnia II', 'Box'][i], d: x })) };
-    const obiekty = Array.from(new Set(zespoly.map((z) => z.nocleg).filter((x) => x && x !== 'Do ustalenia' && x !== 'Bez noclegu')));
-    w.transport = { kolumny: (obiekty.length ? obiekty : ['Hotel']).map((o) => ({ godz: '', nazwa: o, d: zespoly.filter((z) => z.nocleg === o).map((z) => z.klub) })) };
-    return { sekcje: w, dane: d };
+    zCzasem.forEach((id) => (moje[id] ? moje[id].kolumny : []).forEach((k) => { const m = K().minuty(k.godz); if (m !== null) k.d.forEach((n) => zajmij(zajete[R[id].dzien], n, m, R[id].czas)); }));
+    const ilePizzy = Math.max(1, Math.ceil(d.zPiatku.length / 6));
+    w.pizza = { kolumny: poRowno(d.zPiatku, ilePizzy).map((x, i) => ({ godz: K().godzina(1170 + 30 * i), nazwa: 'Tura ' + (RZYM[i] || i + 1), d: x })) };
+    zCzasem.forEach((id) => { w[id] = { kolumny: tury(d.kto[R[id].dzien], R[id], d, moje[id] ? {} : zajete[R[id].dzien]) }; });
+    /* zdjęcia tuż przed obiadem, bo wtedy drużyna jest w komplecie; bez obiadu w przerwie między meczami */
+    if (R.zdjecia) w.zdjecia = { kolumny: R.obiad ? (moje.obiad || w.obiad).kolumny.map((k) => ({ godz: k.godz, nazwa: 'Przed obiadem', d: k.d.slice() })) : tury(d.nazwy, R.zdjecia, d, zajete[0]) };
+    w.szatnie = { kolumny: poRowno(d.nazwy, Math.max(1, Math.ceil(d.nazwy.length / 6))).map((x, i) => ({ godz: '', miejsce: '', nazwa: 'Szatnia ' + (RZYM[i] || i + 1), d: x })) };
+    const obiekty = Array.from(new Set(d.zespoly.map((z) => z.nocleg).filter((x) => x && x !== 'Do ustalenia' && x !== 'Bez noclegu')));
+    w.transport = { kolumny: (obiekty.length ? obiekty : ['Hotel']).map((o) => ({ godz: '', nazwa: o, d: d.zespoly.filter((z) => z.nocleg === o).map((z) => z.klub) })) };
+    return w;
   }
 
-  const ktoW = (id, d) => id === 'obiad2' ? d.drugie : d.nazwy;
-  /* Poprawiona rozpiska idzie za harmonogramem: drużyna, która z niego wypadła, znika, nowa wchodzi do najmniej licznej wolnej tury. */
+  const ktoW = (id, d) => { const b = d.rozpiski[id]; return b && b.dzien > 0 ? d.kto[b.dzien] : d.nazwy; };
+  /* krótki podpis meczów dnia: po nim widać, że harmonogram zmienił się od poprawki */
+  const podpis = (id, d) => { const b = d.rozpiski[id]; let h = 5381; if (b && b.czas && b.dzien >= 0) for (const c of JSON.stringify([d.mecz, d.dzien[b.dzien]])) h = (h * 33 ^ c.charCodeAt(0)) >>> 0; return h; };
+
+  /* Poprawiona rozpiska idzie za harmonogramem: drużyna, która z niego wypadła, znika, nowa wchodzi do najmniej licznej wolnej tury,
+     a po zmianie meczów drużyna, której tura wypadła w czasie gry, przechodzi do wolnej albo dostaje nową. */
   function dopasuj(id, s, d) {
-    if (!s || !s.znane || !SEKCJE[id]) return s;
-    const kto = ktoW(id, d), nowe = id === 'pizza' || id === 'transport' ? [] : kto.filter((n) => s.znane.indexOf(n) === -1), stare = s.znane.filter((n) => kto.indexOf(n) === -1);
-    if (!nowe.length && !stare.length || !s.kolumny.length) return s;
-    const kol = s.kolumny.map((k) => Object.assign({}, k, { d: k.d.filter((n) => stare.indexOf(n) === -1) })), b = SEKCJE[id], graja = b.dzien >= 0 ? d.dzien[b.dzien] : {};
-    nowe.filter((n) => !kol.some((k) => k.d.indexOf(n) !== -1)).forEach((n) => {
-      const wolne = kol.filter((k) => { const m = K().minuty(k.godz); return m === null || (graja[n] || []).every((x) => m + b.czas <= x || m >= x + d.mecz); });
-      (wolne.length ? wolne : kol).reduce((x, y) => y.d.length < x.d.length ? y : x).d.push(n);
-    });
-    return Object.assign({}, s, { kolumny: kol });
+    const b = d.rozpiski[id];
+    if (!s || !s.znane || !b || !s.kolumny.length) return s;
+    const kto = ktoW(id, d), stale = id === 'pizza' || id === 'transport', stare = s.znane.filter((n) => kto.indexOf(n) === -1), zCzasem = b.czas && b.dzien >= 0;
+    const ruszyl = zCzasem && s.plan !== undefined && s.plan !== podpis(id, d), koliduje = (n, k) => { const m = K().minuty(k.godz); return zCzasem && m !== null && !wolna(n, m, b, d, {}); };
+    const kol = s.kolumny.map((k) => Object.assign({}, k, { d: k.d.filter((n) => stare.indexOf(n) === -1) }));
+    const szukaja = stale ? [] : kto.filter((n) => s.znane.indexOf(n) === -1 && !kol.some((k) => k.d.indexOf(n) !== -1));
+    if (ruszyl) kol.forEach((k) => { k.d = k.d.filter((n) => { const zle = koliduje(n, k); if (zle) szukaja.push(n); return !zle; }); });
+    if (!stare.length && !szukaja.length) return s;
+    const bezTury = [];
+    szukaja.forEach((n) => { const wolne = kol.filter((k) => !koliduje(n, k)); if (wolne.length) wolne.reduce((x, y) => y.d.length < x.d.length ? y : x).d.push(n); else bezTury.push(n); });
+    tury(bezTury, b, d, {}).forEach((k) => { const jest = kol.find((x) => x.godz === k.godz); if (jest) jest.d.push.apply(jest.d, k.d); else kol.push(k); });
+    if (bezTury.length) kol.sort((x, y) => (K().minuty(x.godz) || 0) - (K().minuty(y.godz) || 0));
+    return Object.assign({}, s, { kolumny: bezTury.length ? kol.filter((k) => k.d.length) : kol });
   }
 
-  function stan(t) {
-    const q = propozycja(t), o = t.organizer || {}, moje = Object.assign({}, o.sekcje);
-    Object.keys(moje).forEach((id) => { moje[id] = dopasuj(id, moje[id], q.dane); });
-    const lista = (o.lista || []).filter((id) => SEKCJE[id] || /^og/.test(id)), domyslna = Object.keys(SEKCJE).filter((id) => { const s = SEKCJE[id]; return !s.dodatkowa && (!s.dwaDni || q.dane.dwaDni) && (id !== 'pizza' || q.sekcje.pizza.kolumny.some((k) => k.d.length)); });
-    return { dane: q.dane, lista: (o.lista ? lista : domyslna).map((id) => { const b = SEKCJE[id] || { tytul: 'Rozpiska', slowo: '', dzien: 0, czas: 30 };
-      return Object.assign({ id: id, tytul: b.tytul, typ: b.typ || 'tabela', slowo: b.slowo || '', dzien: b.dzien, czas: b.czas, zDanych: !moje[id] }, q.sekcje[id] || { kolumny: [] }, moje[id]); }) };
+  const domyslne = (d) => Object.keys(d.rozpiski).filter((id) => !d.rozpiski[id].dodatkowa);
+
+  function stan(t, zMeczow, zPlanem) {
+    const d = dane(t, zMeczow, zPlanem), w = propozycja(t, d), o = t.organizer || {}, moje = Object.assign({}, o.sekcje), R = d.rozpiski, dom = domyslne(d);
+    Object.keys(moje).forEach((id) => { moje[id] = dopasuj(id, moje[id], d); });
+    /* nowy dzień turnieju dokłada swoje rozpiski także do listy ułożonej przez organizatora */
+    const lista = o.lista ? o.lista.filter((id) => R[id] || /^og/.test(id)).concat(o.mozliwe ? dom.filter((id) => o.mozliwe.indexOf(id) === -1 && o.lista.indexOf(id) === -1) : []) : dom;
+    return { dane: d, lista: lista.map((id) => { const b = R[id] || { tytul: 'Rozpiska', slowo: '', dzien: 0, czas: 30 };
+      return Object.assign({ id: id, tytul: b.tytul, typ: b.typ || 'tabela', slowo: b.slowo || '', rodzaj: b.rodzaj || '', dzien: b.dzien, czas: b.czas, zDanych: !moje[id] }, w[id] || { kolumny: [] }, moje[id]); }) };
+  }
+
+  /* Godziny posiłków do planu dnia w Harmonogramie: [{dzien, tytul, od, do}] w minutach. */
+  function posilki(t, lista, plan) {
+    return stan(t, lista, plan).lista.filter((s) => s.rodzaj || s.id === 'pizza' || s.id === 'aquapark').map((s) => {
+      const g = s.kolumny.filter((k) => k.d.length).map((k) => K().minuty(k.godz)).filter((m) => m !== null);
+      return g.length ? { dzien: s.dzien, tytul: s.slowo, od: Math.min.apply(null, g), do: Math.max.apply(null, g) + s.czas } : null;
+    }).filter(Boolean);
   }
 
   /* drużyny, którym tura wypada w czasie meczu */
@@ -136,15 +164,15 @@ PC.widoki.organizer = (function () {
 
   /* ---------- strony ---------- */
 
-  const RZYM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   /* „Tura I, II…” numeruje się sama po dodaniu i usunięciu kolumny */
   const numeruj = (k) => { k.kolumny.forEach((x, i) => { if (/^Tura [IVX\d]+$/.test(x.nazwa || '')) x.nazwa = 'Tura ' + (RZYM[i] || i + 1); }); };
   const glowa = (s, k) => [s.slowo && !k.nazwa ? s.slowo : k.nazwa, k.godz].filter(Boolean).join(' ') || ' ';
 
   function bloki(s) {
     const kol = s.kolumny.filter((k) => k.d.length || k.godz), w = [];
-    kol.forEach((k) => { const b = k.blok || 0; (w[b] = w[b] || []).push({ glowa: glowa(s, k), d: k.d, nr: s.kolumny.indexOf(k) }); });
-    return w.filter(Boolean);
+    const rzedy = Math.ceil(kol.length / 6), wRzedzie = Math.ceil(kol.length / rzedy);
+    kol.forEach((k, i) => { const b = Math.floor(i / wRzedzie); (w[b] = w[b] || []).push({ glowa: glowa(s, k), d: k.d, nr: s.kolumny.indexOf(k) }); });
+    return w;
   }
 
   function strona(st, s) {
@@ -162,14 +190,17 @@ PC.widoki.organizer = (function () {
     if (s.typ === 'szatnie') {
       const miejsca = []; kol.forEach((k) => { let m = miejsca.find((x) => x.n === (k.miejsce || '')); if (!m) miejsca.push(m = { n: k.miejsce || '', k: [] }); m.k.push(k); });
       const jedn = 1360 / Math.max(1, kol.length), cele = []; let x = 40;
+      /* jeden rozmiar herbów we wszystkich szatniach; bez nazw miejsc rozpiska zaczyna się wyżej */
+      const naj = Math.max.apply(null, kol.map((k) => k.d.length).concat(1)), gora = miejsca.some((m) => m.n) ? 302 : 190;
+      const w2 = naj > 5 && jedn >= 260 ? 2 : 1, h = Math.min(104, (715 - gora - 78) / Math.ceil(naj / w2)), d = Math.min(62, h - 32);
       miejsca.forEach((m) => {
         const w = jedn * m.k.length;
         if (m.n) el.push(l.haslo(x, 178, w, 120, 82, m.n.toUpperCase(), CZ));
         m.k.forEach((k, i) => {
-          const kx = x + i * jedn, w2 = Math.ceil(k.d.length / 2) > 5 || k.d.length > 5 ? 2 : 1, rz = Math.ceil(k.d.length / w2), h = Math.min(104, 335 / Math.max(1, rz)), d = Math.min(62, h - 32), cw = (jedn - 16) / w2;
-          el.push(l.haslo(kx, 302, jedn, 56, 34, String(k.nazwa).toUpperCase(), CZ));
-          cele.push({ x: kx, y: 300, w: jedn, h: 420, k: kol.indexOf(k), j: -1 });
-          k.d.forEach((n, j) => { const cx = kx + 8 + j % w2 * cw, cy = 380 + Math.floor(j / w2) * h, a = [l.ak(n)];
+          const kx = x + i * jedn, cw = (jedn - 16) / w2;
+          el.push(l.haslo(kx, gora, jedn, 56, 34, String(k.nazwa).toUpperCase(), CZ));
+          cele.push({ x: kx, y: gora - 2, w: jedn, h: 722 - gora, k: kol.indexOf(k), j: -1 });
+          k.d.forEach((n, j) => { const cx = kx + 8 + j % w2 * cw, cy = gora + 78 + Math.floor(j / w2) * h, a = [l.ak(n)];
             cele.push({ x: cx, y: cy - 2, w: cw, h: h - 2, k: kol.indexOf(k), j: j });
             el.push.apply(el, l.herb(st, n, cx + (cw - d) / 2, cy, d)); el.push(l.tekst(cx, cy + d + 3, cw, h - d - 6, l.zmiesc(a, cw - 6, h - d - 6, 14, 7, 1.15), a, { k: '#000000', wyr: 'c', inter: 1.15 })); });
         });
@@ -185,9 +216,9 @@ PC.widoki.organizer = (function () {
     return { tytul: 'Organizer - ' + (t.nazwa || 'turniej'), strony: stan(t).lista.map((s) => strona(st, s)).filter(Boolean) };
   }
 
-  /* rozpiski do harmonogramu: dzień 0 albo 1 */
+  /* rozpiski do harmonogramu na dany dzień turnieju */
   function doHarmonogramu(t, dzien) {
-    const l = stan(t).lista.filter((s) => s.typ === 'tabela' && (dzien ? s.dzien === 1 : s.dzien === 0));
+    const l = stan(t).lista.filter((s) => s.typ === 'tabela' && s.dzien === dzien);
     return l.map((s) => ({ tytul: s.tytul, kolumny: s.kolumny.filter((k) => k.d.length).map((k) => ({ glowa: glowa(s, k), d: k.d })) })).filter((s) => s.kolumny.length);
   }
 
@@ -256,13 +287,13 @@ PC.widoki.organizer = (function () {
     });
   }
 
-  function zapisz(t, z) { S().aktualizujCicho('turnieje', t.id, { organizer: Object.assign({}, t.organizer, z) }); }
+  function zapisz(t, z) { if (z.lista) z.mozliwe = domyslne(dane(t)); S().aktualizujCicho('turnieje', t.id, { organizer: Object.assign({}, t.organizer, z) }); }
   /* sekcja przechodzi na układ organizatora dopiero przy pierwszej zmianie */
   function zmienSekcje(t, s, fn) {
-    const { zDanych, id, typ, dzien, czas, slowo, ...reszta } = s, k = JSON.parse(JSON.stringify(reszta));
+    const { zDanych, id, typ, dzien, czas, slowo, rodzaj, ...reszta } = s, k = JSON.parse(JSON.stringify(reszta));
     fn(k);
     const q = stan(t), lista = q.lista.map((x) => x.id);
-    k.znane = ktoW(id, q.dane).slice();
+    k.znane = ktoW(id, q.dane).slice(); k.plan = podpis(id, q.dane);
     zapisz(t, { lista: lista, sekcje: Object.assign({}, (t.organizer || {}).sekcje, { [id]: k }) });
   }
 
@@ -275,7 +306,7 @@ PC.widoki.organizer = (function () {
         '<button class="wb__ik" data-og-krok="' + i + '" data-o="-1" title="Wyżej"' + (i ? '' : ' disabled') + '>↑</button><button class="wb__ik" data-og-krok="' + i + '" data-o="1" title="Niżej"' + (i < l.length - 1 ? '' : ' disabled') + '>↓</button>' +
         '<button class="wb__ik" data-og-usun="' + i + '" title="Usuń rozpiskę">✕</button></div>' + (jest ? edycja(s, zle) : '') + '</div>';
     }).join('') + '</div><div class="wb__dodaj"><button class="btn btn--maly" id="og-nowa">+ Własna rozpiska</button>' +
-      Object.keys(SEKCJE).filter((id) => !l.some((s) => s.id === id)).map((id) => ' <button class="btn btn--maly" data-og-dodaj="' + id + '">+ ' + SEKCJE[id].tytul + '</button>').join('') + '</div>';
+      Object.keys(q.dane.rozpiski).filter((id) => !l.some((s) => s.id === id)).map((id) => ' <button class="btn btn--maly" data-og-dodaj="' + id + '">+ ' + q.dane.rozpiski[id].tytul + '</button>').join('') + '</div>';
 
     const po = () => { rysujListe(root, t); podglad(root, t); }, ids = () => l.map((s) => s.id);
     box.querySelectorAll('[data-og-otworz]').forEach((b) => { b.onclick = () => { const id = b.getAttribute('data-og-otworz'); otwarta = otwarta === id ? '' : id; rysujListe(root, t); podglad(root, t, true); }; });
@@ -298,7 +329,7 @@ PC.widoki.organizer = (function () {
     ed.querySelectorAll('[data-og-do]').forEach((el) => { el.onchange = () => { const a = el.getAttribute('data-og-do').split('-'); przenies(+a[0], +a[1], +el.value); }; });
     ed.querySelectorAll('[data-og-wyjmij]').forEach((el) => { el.onclick = () => { const a = el.getAttribute('data-og-wyjmij').split('-'); zmien((k) => { k.kolumny[+a[0]].d.splice(+a[1], 1); }); }; });
     ed.querySelectorAll('[data-og-dopisz]').forEach((f) => { f.onsubmit = (e) => { e.preventDefault(); const v = f.elements[0].value.trim(), i = +f.getAttribute('data-og-dopisz'); if (!v) return; zmien((k) => { k.kolumny[i].d.push(v); }); const n = box.querySelector('[data-og-dopisz="' + i + '"] input'); if (n) n.focus(); }; });
-    ed.querySelector('#og-kolumna').onclick = () => zmien((k) => { const o = k.kolumny[k.kolumny.length - 1] || {}; k.kolumny.push({ godz: o.godz ? K().godzina((K().minuty(o.godz) + 30) % 1440) : '', nazwa: o.nazwa || '', miejsce: o.miejsce, blok: o.blok, d: [] }); numeruj(k); });
+    ed.querySelector('#og-kolumna').onclick = () => zmien((k) => { const o = k.kolumny[k.kolumny.length - 1] || {}; k.kolumny.push({ godz: o.godz ? K().godzina((K().minuty(o.godz) + 30) % 1440) : '', nazwa: o.nazwa || '', miejsce: o.miejsce, d: [] }); numeruj(k); });
     if (ed.querySelector('#og-wzor')) ed.querySelector('#og-wzor').onclick = () => { const sek = Object.assign({}, t.organizer.sekcje); delete sek[s.id]; zapisz(t, { sekcje: sek }); po(); };
     let co = null;
     ed.querySelectorAll('[data-og-druzyna]').forEach((el) => { el.ondragstart = (e) => { co = el.getAttribute('data-og-druzyna').split('-').map(Number); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); }; el.ondragend = () => { co = null; }; });
@@ -319,7 +350,7 @@ PC.widoki.organizer = (function () {
         k.d.map((n, j) => '<div class="hm__druzyna" draggable="true" data-og-druzyna="' + i + '-' + j + '"><span data-bez-tlumaczenia>' + u.esc(n) + '</span><select class="pole-inline og__do" data-og-do="' + i + '-' + j + '" aria-label="Przenieś: ' + u.esc(n) + '">' +
           s.kolumny.map((x, m) => '<option value="' + m + '"' + (m === i ? ' selected' : '') + '>' + u.esc(etyk(x, m)) + '</option>').join('') + '</select><button class="ikonka" data-og-wyjmij="' + i + '-' + j + '" title="Usuń z rozpiski">✕</button></div>').join('') +
         '<form class="hm__dopisz" data-og-dopisz="' + i + '"><input type="text" class="pole-inline" placeholder="dopisz drużynę" aria-label="Dopisz drużynę" autocomplete="off"><button type="submit" class="btn btn--maly">+ Dopisz</button></form></div>').join('') +
-      '<div class="wb__dodaj"><button class="btn btn--maly" id="og-kolumna">+ Kolumna</button>' + (s.zDanych || !SEKCJE[s.id] ? '' : ' <button class="btn btn--maly" id="og-wzor">Ułóż od nowa</button>') + '</div></div>';
+      '<div class="wb__dodaj"><button class="btn btn--maly" id="og-kolumna">+ Kolumna</button>' + (s.zDanych || /^og/.test(s.id) ? '' : ' <button class="btn btn--maly" id="og-wzor">Ułóż od nowa</button>') + '</div></div>';
   }
 
   /* ---------- herby: panel szuka sam, organizator akceptuje albo wgrywa ----------
@@ -385,5 +416,5 @@ PC.widoki.organizer = (function () {
     if (!sam) szukajHerbow(t);
   }
 
-  return { tytul: 'Organizer', podtytul: 'Posiłki, zdjęcia i szatnie ułożone tak, żeby nie wchodziły w mecze', render, dokument, doHarmonogramu, stan, kolizje };
+  return { tytul: 'Organizer', podtytul: 'Posiłki, zdjęcia i szatnie ułożone tak, żeby nie wchodziły w mecze', render, dokument, doHarmonogramu, posilki, stan, kolizje };
 })();

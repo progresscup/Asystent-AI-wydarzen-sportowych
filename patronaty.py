@@ -99,15 +99,15 @@ def instytucje(o: dict) -> list:
     out = []
     woj = "województwo " + o["wojewodztwo"]
     if o["pow"] and int(o["pow"][2:4]) >= 61:
-        out.append(("powiat-" + o["pow"], "Prezydent Miasta", o["powiat"], "prezydent miasta " + o["powiat"] + ", " + woj))
+        out.append(("powiat-" + o["pow"], "Prezydent Miasta", "miasto " + o["powiat"], "prezydent miasta " + o["powiat"] + ", " + woj))
     elif o["pow"]:
         if o["gmi"]:
             wiejska = _wiejska(o)
-            out.append(("gmina-" + o["gmi"], "Wójt" if wiejska else "Burmistrz", o["gmina"],
+            out.append(("gmina-" + o["gmi"], "Wójt" if wiejska else "Burmistrz", "gmina " + re.sub(r"\s*\(.*\)$", "", o["gmina"]),
                         ("wójt gminy " if wiejska else "burmistrz albo prezydent miasta w gminie ") + o["gmina"] + ", powiat " + o["powiat"] + ", " + woj))
         out.append(("powiat-" + o["pow"], "Starosta", "powiat " + o["powiat"], "starosta, powiat " + o["powiat"] + ", " + woj))
     if o["woj"]:
-        out.append(("woj-" + o["woj"], "Marszałek Województwa", o["wojewodztwo"], "marszałek województwa, " + woj))
+        out.append(("woj-" + o["woj"], "Marszałek Województwa", woj, "marszałek województwa, " + woj))
     out += [("minister", "Minister Sportu i Turystyki", "", "Minister Sportu i Turystyki (gov.pl/web/sport)"),
             ("pzpn", "PZPN", "", "Polski Związek Piłki Nożnej (pzpn.pl), patronat nad turniejem dzieci; także patronat wojewódzkiego związku, "
              "gdy PZPN do niego odsyła")]
@@ -182,9 +182,9 @@ def _na_docx(b: bytes, typ: str) -> bytes:
 
 def _tekst(sciezka: str, typ: str) -> str:
     if typ == "pdf":
-        import fitz
-        with fitz.open(sciezka) as d:
-            return "\n".join(s.get_text() for s in d)
+        import pdfy
+        with pdfy.Dokument(sciezka) as d:
+            return "\n".join(s.tekst() for s in d)
     if typ == "docx":
         return "\n".join(a["tekst"] for a in pismo._akapity_docx(sciezka) if a["tekst"].strip())
     return ""

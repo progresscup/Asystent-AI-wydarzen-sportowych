@@ -317,9 +317,9 @@ def _zalacznik(h: str, url: str) -> str:
         try:
             b = siec.bajty(u, 6_000_000)[0]
             if b[:4] == b"%PDF":
-                import fitz
-                with fitz.open(stream=b, filetype="pdf") as d:
-                    t = " ".join(d[i].get_text() for i in range(min(len(d), 6)))
+                import pdfy
+                with pdfy.Dokument(b) as d:
+                    t = " ".join(d[i].tekst() for i in range(min(len(d), 6)))
             elif b[:2] == b"PK":
                 t = siec.czysty(zipfile.ZipFile(io.BytesIO(b)).read("word/document.xml").decode("utf-8", "ignore").replace("</w:p>", " "))
             else:
@@ -337,9 +337,9 @@ def strona(link: str, tytul: str) -> str:
     if link not in _strony:
         tresc, adres, nagl = siec.bajty(link, 6_000_000)
         if tresc[:4] == b"%PDF":
-            import fitz
-            with fitz.open(stream=tresc, filetype="pdf") as d:
-                t = re.sub(r"\s+", " ", " ".join(d[i].get_text() for i in range(min(len(d), 6))))
+            import pdfy
+            with pdfy.Dokument(tresc) as d:
+                t = re.sub(r"\s+", " ", " ".join(d[i].tekst() for i in range(min(len(d), 6))))
         else:
             h = siec.tekst(tresc, nagl)
             t = siec.czysty(h)

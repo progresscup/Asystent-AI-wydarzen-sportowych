@@ -11,7 +11,27 @@ if lsof -i ":$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   exit 0
 fi
 
-python3 serwer.py "$PORT" &
+# Przy pierwszym uruchomieniu panel dokłada potrzebne biblioteki do własnego folderu .venv.
+BIBLIOTEKI="import pdfplumber, pypdfium2, pypdf, reportlab, docx, pptx"
+if ! python3 --version >/dev/null 2>&1; then
+  echo "Potrzebny jest Python 3.9 lub nowszy. Pobierz go z python.org i kliknij ten plik jeszcze raz."
+  read -r -p "Enter zamyka okno. "
+  exit 1
+fi
+PY=python3
+if ! "$PY" -c "$BIBLIOTEKI" >/dev/null 2>&1; then
+  PY=.venv/bin/python
+  if ! "$PY" -c "$BIBLIOTEKI" >/dev/null 2>&1; then
+    echo "Pierwsze uruchomienie: pobieram biblioteki. Potrzebny jest internet."
+    if ! { python3 -m venv .venv && "$PY" -m pip install --quiet --disable-pip-version-check pdfplumber pypdfium2 pypdf "reportlab<5" python-docx python-pptx; }; then
+      echo "Nie udało się pobrać bibliotek. Sprawdź internet i kliknij ten plik jeszcze raz."
+      read -r -p "Enter zamyka okno. "
+      exit 1
+    fi
+  fi
+fi
+
+"$PY" serwer.py "$PORT" &
 SERWER=$!
 sleep 1
 open "http://localhost:$PORT/"

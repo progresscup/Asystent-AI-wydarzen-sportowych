@@ -1,23 +1,22 @@
-/* Formularze zgłoszeniowe: podzakładka w Zapisach. Układasz pytania, panel tworzy z nich formularz w Google (formularze.py),
-   a odpowiedzi trenerów wpadają do listy zespołów. Formularz należy do turnieju:
+/* Formularze zgłoszeniowe: podzakładka w Zapisach. Najpierw połączenie z kontem Google, potem jedno kliknięcie zakłada formularz
+   z gotowymi pytaniami (formularze.py) i otwiera go w Google. Pytania zmienia się już tam, a panel czyta je razem z odpowiedziami
+   i dopisuje zgłoszenia do listy zespołów. Formularz należy do turnieju:
    {id, turniejId, rodzaj, tytul, opis, pola: [{id, kod, etykieta, typ, wymagane, opcje, item}], google: {id, link, edycja},
-    zmieniony, zamkniety, odpowiedzi: [{id, kiedy, dane, sprawdz}]}.
-   `kod` mówi, dokąd trafia odpowiedź. Pytania dopisane przez organizatora kodu nie mają i zostają w tabeli odpowiedzi. */
+    zamkniety, odpowiedzi: [{id, kiedy, dane, sprawdz}]}. Bez `google` to szkic, z którego powstanie formularz.
+   `kod` mówi, dokąd trafia odpowiedź. Pytania dopisane w Google kodu nie mają i zostają w tabeli odpowiedzi. */
 
 window.PC = window.PC || {};
 
 PC.formularze = (function () {
   const U = () => PC.util;
   const S = () => PC.store;
-  const TYPY = [['tekst', 'Krótka odpowiedź'], ['akapit', 'Dłuższa odpowiedź'], ['liczba', 'Liczba'], ['email', 'Adres e-mail'], ['telefon', 'Telefon'],
-    ['wybor', 'Jedna z listy'], ['wiele', 'Kilka z listy'], ['lista', 'Lista rozwijana'], ['data', 'Data'], ['zgoda', 'Zgoda']];
   const RODZAJE = { rejestracyjny: 'Rejestracyjny', ilosciowy: 'Ilościowy', inny: 'Własny' };
   const LINK = { rejestracyjny: 'linkRejestracji', ilosciowy: 'linkFormularza' };
-  const zOpcjami = (p) => ['wybor', 'wiele', 'lista'].indexOf(p.typ) > -1;
 
   let wybrany = '';           // id otwartego formularza
   let konto = null;           // {polaczone, konto}; null = jeszcze nie wiadomo
-  let trwa = '';              // id formularza, który właśnie idzie do Google
+  let trwa = '';              // rodzaj formularza, który właśnie powstaje w Google
+  let bladKonta = '';
   const sprawdzone = {};      // id formularza -> kiedy ostatnio pytaliśmy o odpowiedzi
 
   function zapytaj(tresc) {
@@ -48,7 +47,7 @@ PC.formularze = (function () {
         p('liczbaSztabu', 'Liczba osób ze sztabu', 'liczba', true), p('kierowca', 'Czy przyjeżdża z Wami kierowca?', 'wybor', true, ['Tak', 'Nie']), p('zawodnicy', 'Lista zawodników: imię i nazwisko, numer na koszulce, każdy w osobnym wierszu', 'akapit'), p('notatki', 'Uwagi', 'akapit')]
         : [p('', 'Nazwa zespołu', 'tekst', true)];
     return { turniejId: t.id, rodzaj, tytul: { rejestracyjny: 'Zgłoszenie: ', ilosciowy: 'Liczba osób: ', inny: 'Ankieta: ' }[rodzaj] + (t.nazwa || 'turniej'),
-      opis: [u.fmtZakres(t.dataOd, t.dataDo), t.miejsce].filter(Boolean).join(', '), pola, google: null, zmieniony: true, zamkniety: false, odpowiedzi: [] };
+      opis: [u.fmtZakres(t.dataOd, t.dataDo), t.miejsce].filter(Boolean).join(', '), pola, google: null, zamkniety: false, odpowiedzi: [] };
   }
 
   /* ---------- odpowiedzi ---------- */
@@ -84,6 +83,18 @@ PC.formularze = (function () {
   }
   const podobne = (a, b) => { const x = U().klucz(a), y = U().klucz(b); return !!x && !!y && (x.indexOf(y) > -1 || y.indexOf(x) > -1); };
 
+  /* Pytania i tytuł zmienione w Google. Pytanie rozpoznajemy po numerze, więc po zmianie treści odpowiedź nadal trafia, gdzie trzeba.
+     Usunięte zostaje w tabeli tylko wtedy, gdy ktoś już na nie odpowiedział. */
+  function zGoogle(f, d) {
+    if (!Array.isArray(d.pytania)) return false;
+    const przed = JSON.stringify([f.tytul, f.pola, f.zamkniety]);
+    const pola = d.pytania.map((q) => Object.assign({ id: U().uid('pyt'), kod: '', typ: 'tekst', item: q.item }, f.pola.find((p) => p.item === q.item), { etykieta: q.etykieta }));
+    f.pola = pola.concat(f.pola.filter((p) => p.item && !pola.some((q) => q.item === p.item) && f.odpowiedzi.some((o) => o.dane[p.item])));
+    if (d.tytul) f.tytul = d.tytul;
+    if (typeof d.otwarty === 'boolean') f.zamkniety = !d.otwarty;
+    return JSON.stringify([f.tytul, f.pola, f.zamkniety]) !== przed;
+  }
+
   function pobierz(id, cicho) {
     const f = daj(id);
     if (!f || !f.google) return Promise.resolve();
@@ -91,8 +102,8 @@ PC.formularze = (function () {
     return zapytaj({ akcja: 'odpowiedzi', id: f.google.id, znane: f.odpowiedzi.map((o) => o.id) }).then((d) => {
       const teraz = daj(id);                 /* w międzyczasie formularz mógł zniknąć razem z turniejem */
       if (!teraz) return;
-      const ile = przyjmij(teraz, d.odpowiedzi);
-      if (ile) { S().zapisz(); odswiezGdyMozna(); }
+      const inne = zGoogle(teraz, d), ile = przyjmij(teraz, d.odpowiedzi);
+      if (ile || inne) { S().zapisz(); odswiezGdyMozna(); }
       if (ile || !cicho) U().toast(ile ? 'Nowe zgłoszenia: ' + ile + '.' : 'Nie ma nowych zgłoszeń.');
     }).catch((e) => { if (!cicho) U().toast(e.message, 'blad'); });
   }
@@ -116,61 +127,60 @@ PC.formularze = (function () {
     (konto ? Promise.resolve(konto) : zapytaj()).then((k) => k.polaczone && lista.reduce((p, f) => p.then(() => pobierz(f.id, true)), Promise.resolve())).catch(() => {});
   }
 
-  /* ---------- zapis w Google ---------- */
+  /* ---------- połączenie z Google ---------- */
 
-  function utworz(id, root, turniejId) {
-    const f = daj(id), u = U();
-    if (!f || trwa) return;
-    const puste = f.pola.find((p) => !p.etykieta.trim()), bezOpcji = f.pola.find((p) => zOpcjami(p) && !p.opcje.some((o) => o.trim()));
-    if (!f.tytul.trim()) { u.toast('Wpisz tytuł formularza.', 'blad'); return; }
-    if (!f.pola.length) { u.toast('Dodaj co najmniej jedno pytanie.', 'blad'); return; }
-    if (puste) { u.toast('Jedno z pytań nie ma treści.', 'blad'); return; }
-    if (bezOpcji) { u.toast('Pytanie „' + bezOpcji.etykieta + '” nie ma odpowiedzi do wyboru.', 'blad'); return; }
-    const wyslane = JSON.stringify([f.tytul, f.opis, f.pola]), nowy = !f.google;
-    trwa = id; rysuj(root, turniejId);
-    zapytaj({ akcja: 'zapisz', id: f.google ? f.google.id : '', tytul: f.tytul, opis: f.opis, pola: f.pola }).then((d) => {
-      const x = daj(id);
-      if (!x) return;
-      const bezZmian = JSON.stringify([x.tytul, x.opis, x.pola]) === wyslane;
-      x.pola.forEach((p) => { if (d.pola[p.id]) p.item = d.pola[p.id]; });
-      x.google = { id: d.id, link: d.link, edycja: d.edycja };
-      x.zmieniony = !bezZmian;
-      const t = LINK[x.rodzaj] && S().znajdz('turnieje', x.turniejId);
-      if (t) t[LINK[x.rodzaj]] = d.link;
-      S().zapisz();
-      u.toast(nowy ? 'Formularz gotowy.' : 'Zmiany zapisane w formularzu.');
-    }).catch((e) => u.toast(e.message, 'blad')).then(() => { trwa = ''; if (root.isConnected) odswiezGdyMozna(); });
+  /* Te same kroki stoją w Zapisach i na karcie w Ustawieniach. */
+  function polaczHTML() {
+    return '<ol class="fz-kroki"><li><span>Skopiuj skrypt.</span><button class="btn" data-fz-skrypt>Skopiuj skrypt</button></li>' +
+      '<li><span>Otwórz Google, usuń to, co tam jest, wklej skrypt i zapisz.</span><a class="btn" href="https://script.new" target="_blank" rel="noopener">Otwórz Google</a></li>' +
+      '<li><span>Kliknij Wdróż → Nowe wdrożenie → Aplikacja internetowa. „Wykonaj jako”: Ja. „Kto ma dostęp”: Każdy. Potwierdź zgodę na dostęp do formularzy.</span></li>' +
+      '<li><span>Skopiuj adres aplikacji internetowej i wklej go tutaj.</span><form data-fz-polacz><input type="text" inputmode="url" class="pole-inline" name="adres" autocomplete="off" aria-label="Adres aplikacji internetowej" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn btn--glowny">Połącz</button></form></li></ol>';
   }
+
+  function podepnijPolacz(root, gotowe) {
+    const u = U(), sk = root.querySelector('[data-fz-skrypt]'), fo = root.querySelector('[data-fz-polacz]');
+    if (sk) sk.onclick = () => zapytaj({ akcja: 'skrypt' }).then((d) => u.kopiuj(d.skrypt, 'Skrypt skopiowany.')).catch((x) => u.toast(x.message, 'blad'));
+    if (fo) fo.onsubmit = (e) => {
+      e.preventDefault();
+      const b = fo.querySelector('button');
+      b.disabled = true; b.textContent = 'Sprawdzam…';
+      zapytaj({ akcja: 'polacz', adres: fo.elements.adres.value }).then((d) => { u.toast('Formularze Google połączone.'); gotowe(d); })
+        .catch((x) => { b.disabled = false; b.textContent = 'Połącz'; u.toast(x.message, 'blad'); });
+    };
+  }
+
+  /* ---------- nowy formularz w Google ---------- */
+
+  function utworz(rodzaj, root, t) {
+    if (trwa) return;
+    const u = U(), s = S(), szkic = turnieju(t.id).find((x) => x.rodzaj === rodzaj && !x.google && x.pola.length) || Object.assign({ id: u.uid('for') }, wzor(t, rodzaj));
+    const okno = window.open('', '_blank');        /* otwarte od razu, bo po odpowiedzi Google przeglądarka zablokowałaby kartę */
+    if (okno) { okno.opener = null; okno.document.title = 'Formularze Google'; okno.document.body.textContent = 'Tworzę formularz…'; }
+    trwa = rodzaj; rysuj(root, t.id);
+    zapytaj({ akcja: 'zapisz', tytul: szkic.tytul, opis: szkic.opis, pola: szkic.pola }).then((d) => {
+      const tt = s.znajdz('turnieje', t.id), l = s.stan().formularze;
+      if (okno) okno.location.href = d.edycja;
+      if (!tt) return;
+      szkic.pola.forEach((p) => { p.item = d.pola[p.id] || ''; });
+      szkic.google = { id: d.id, link: d.link, edycja: d.edycja };
+      if (!l.some((x) => x.id === szkic.id)) l.push(szkic);
+      if (LINK[rodzaj]) tt[LINK[rodzaj]] = d.link;
+      wybrany = szkic.id; s.zapisz(); u.toast('Formularz jest w Google.');
+    }).catch((e) => { if (okno) okno.close(); u.toast(e.message, 'blad'); }).then(() => { trwa = ''; if (root.isConnected) odswiezGdyMozna(); });
+  }
+
+  /* Po powrocie z karty Google od razu widać zmienione pytania i nowe odpowiedzi. */
+  window.addEventListener('focus', () => {
+    const f = daj(wybrany);
+    if (f && f.google && konto && konto.polaczone && document.querySelector('.fz-pas') && Date.now() - (sprawdzone[f.id] || 0) > 5000) pobierz(f.id, true);
+  });
 
   /* ---------- widok ---------- */
 
-  function podgladHTML(f) {
-    const u = U(), pole = (p) => {
-      if (zOpcjami(p) && p.typ !== 'lista') return p.opcje.filter(Boolean).map((o) => '<span class="fz-op"><i class="' + (p.typ === 'wiele' ? 'kw' : '') + '"></i>' + u.esc(o) + '</span>').join('');
-      if (p.typ === 'zgoda') return '<span class="fz-op"><i class="kw"></i>Tak</span>';
-      return '<span class="fz-linia' + (p.typ === 'akapit' ? ' fz-linia--duza' : '') + '">' + (p.typ === 'lista' ? 'Wybierz ▾' : p.typ === 'data' ? 'dd.mm.rrrr' : '') + '</span>';
-    };
-    return '<div class="fz-kartka fz-kartka--gora"><h3>' + u.esc(f.tytul) + '</h3>' + (f.opis ? '<p>' + u.esc(f.opis) + '</p>' : '') + '</div>' +
-      f.pola.map((p) => '<div class="fz-kartka"><strong>' + u.esc(p.etykieta || '…') + (p.wymagane ? ' <em>*</em>' : '') + '</strong>' + pole(p) + '</div>').join('');
-  }
-
-  function pytanieHTML(p) {
-    const u = U();
-    return '<div class="fz-pyt" data-fz-pyt="' + p.id + '"><span class="ng__uchwyt" data-fz-chwyt tabindex="0" role="button" aria-label="Zmień kolejność" title="Przeciągnij">⠿</span>' +
-      '<input class="pole-inline fz-tresc" data-fz="etykieta" aria-label="Treść pytania" placeholder="Treść pytania" value="' + u.esc(p.etykieta) + '">' +
-      '<select class="pole-inline" data-fz="typ" aria-label="Rodzaj odpowiedzi">' + TYPY.map((t) => '<option value="' + t[0] + '"' + (t[0] === p.typ ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select>' +
-      '<label class="fz-wym"><input type="checkbox" data-fz="wymagane"' + (p.wymagane ? ' checked' : '') + '> Wymagane</label>' +
-      '<button class="ikonka" data-fz-usun title="Usuń pytanie" aria-label="Usuń pytanie">✕</button>' +
-      (zOpcjami(p) ? '<div class="fz-opcje">' + p.opcje.map((o, i) => '<span><input class="pole-inline" data-fz-op="' + i + '" aria-label="Odpowiedź" value="' + u.esc(o) + '">' +
-        '<button class="ikonka" data-fz-op-usun="' + i + '" title="Usuń odpowiedź" aria-label="Usuń odpowiedź">✕</button></span>').join('') +
-        '<button class="btn btn--maly" data-fz-op-nowa>+ Odpowiedź</button></div>' : '') + '</div>';
-  }
-
   function odpowiedziHTML(f) {
     const u = U(), s = S();
-    if (!f.google) return '';
     const czekaja = f.odpowiedzi.filter((o) => o.sprawdz), zesp = s.zespolyTurnieju(f.turniejId);
-    let h = '<div class="karta"><div class="karta__naglowek"><h2>Odpowiedzi (' + f.odpowiedzi.length + ')</h2><button class="btn btn--maly" id="fz-pobierz">Pobierz odpowiedzi</button></div>';
+    let h = '<div class="karta"><div class="karta__naglowek"><h2>Odpowiedzi (' + f.odpowiedzi.length + ')</h2>' + (konto && konto.polaczone ? '<button class="btn btn--maly" id="fz-pobierz">Pobierz odpowiedzi</button>' : '') + '</div>';
     if (czekaja.length) h += '<div class="fz-spr">' + czekaja.map((o) => {
       const w = wiersz(f, o), x = PC.widoki.zespoly.dopasuj(w, zesp).zespol,
         d = x && w.klub && f.rodzaj !== 'ilosciowy' && x.deklaracjaPoczatkowa && u.klucz(x.klub) !== u.klucz(w.klub) ? null : x;   /* zgłoszony już zespół pod inną nazwą to raczej druga drużyna */
@@ -188,73 +198,37 @@ PC.formularze = (function () {
   function rysuj(root, turniejId) {
     const u = U(), s = S(), t = s.znajdz('turnieje', turniejId);
     if (!t) { root.innerHTML = u.bezTurnieju(); return; }
-    if (!konto) zapytaj().then(() => { if (root.isConnected) rysuj(root, turniejId); }).catch(() => {});
-    const lista = turnieju(t.id), f = lista.find((x) => x.id === wybrany) || lista[0];
-    const dodaj = Object.keys(RODZAJE).filter((r) => r === 'inny' || !lista.some((x) => x.rodzaj === r));
-    const dodajHTML = dodaj.map((r) => '<button class="btn' + (lista.length ? ' btn--maly' : r === 'rejestracyjny' ? ' btn--glowny' : '') + '" data-fz-nowy="' + r + '">+ ' + RODZAJE[r] + '</button>').join(' ');
-    if (!f) root.innerHTML = '<div class="karta">' + u.pusto('Wybierz formularz dla trenerów.', dodajHTML) + '</div>';
+    if (!konto && !bladKonta) zapytaj().catch((e) => { bladKonta = e.message; }).then(() => { if (root.isConnected) rysuj(root, turniejId); });
+    const lista = turnieju(t.id).filter((x) => x.google), f = lista.find((x) => x.id === wybrany) || lista[0];
+    const polacz = konto && !konto.polaczone ? '<div class="karta"><h2 class="karta__tytul">Połącz Formularze Google</h2>' + polaczHTML() + '</div>' : '';
+    if (!konto) root.innerHTML = '<div class="karta">' + (bladKonta ? u.pusto(u.esc(bladKonta), '<button class="btn" id="fz-ponow">Spróbuj ponownie</button>') : u.pusto('Sprawdzam połączenie z Google…')) + '</div>';
+    else if (!f && polacz) root.innerHTML = polacz;
     else {
-      wybrany = f.id;
-      const g = f.google, zajety = trwa === f.id;
-      root.innerHTML = '<div class="fz-lista">' + lista.map((x) => '<button class="btn btn--maly' + (x === f ? ' is-wybrany' : '') + '" data-fz-otworz="' + x.id + '">' +
-          u.esc(x.rodzaj === 'inny' ? x.tytul : RODZAJE[x.rodzaj]) + (x.odpowiedzi.some((o) => o.sprawdz) ? ' <i class="kropka kropka--pilne"></i>' : '') + '</button>').join('') + '<span class="rozpychacz"></span>' + dodajHTML + '</div>' +
-        '<div class="karta fz-pas">' + (g ? '<input class="pole-inline" readonly aria-label="Link dla trenerów" value="' + u.esc(g.link) + '"><button class="btn" id="fz-kopiuj">Kopiuj link</button>' +
-          '<a class="btn" href="' + u.esc(g.link) + '" target="_blank" rel="noopener">Otwórz</a><button class="btn" id="fz-przyjmuj">' + (f.zamkniety ? 'Wznów zapisy' : 'Zakończ zapisy') + '</button>' : '') +
-          (konto && !konto.polaczone ? '<a class="btn btn--glowny" href="#/ustawienia?karta=formularze">Połącz Formularze Google</a>'
-            : '<button class="btn btn--glowny" id="fz-utworz"' + (zajety || (g && !f.zmieniony) ? ' disabled' : '') + '>' + (zajety ? 'Zapisuję…' : g ? 'Zapisz zmiany' : 'Utwórz formularz') + '</button>') +
-          '<button class="ikonka" id="fz-usun" title="Usuń formularz" aria-label="Usuń formularz">✕</button></div>' +
-        '<div class="fz"><div class="karta"><label class="fz-pole">Tytuł<input class="pole-inline" data-fz-f="tytul" value="' + u.esc(f.tytul) + '"></label>' +
-          '<label class="fz-pole">Opis<textarea class="pole-inline" rows="2" data-fz-f="opis">' + u.esc(f.opis) + '</textarea></label>' +
-          '<div id="fz-pytania">' + f.pola.map(pytanieHTML).join('') + '</div><button class="btn" id="fz-dodaj">+ Pytanie</button></div>' +
-        '<div class="fz-podglad" data-bez-tlumaczenia>' + podgladHTML(f) + '</div></div>' + odpowiedziHTML(f);
+      const dodaj = polacz ? '' : Object.keys(RODZAJE).filter((r) => r === 'inny' || !lista.some((x) => x.rodzaj === r)).map((r) =>
+        '<button class="btn' + (lista.length ? ' btn--maly' : r === 'rejestracyjny' ? ' btn--glowny' : '') + '" data-fz-nowy="' + r + '"' + (trwa ? ' disabled' : '') + '>' + (trwa === r ? 'Tworzę w Google…' : '+ ' + RODZAJE[r]) + '</button>').join(' ');
+      if (!f) root.innerHTML = '<div class="karta">' + u.pusto('Wybierz formularz dla trenerów.', dodaj) + '</div>';
+      else {
+        wybrany = f.id;
+        const g = f.google;
+        root.innerHTML = polacz + '<div class="fz-lista">' + lista.map((x) => '<button class="btn btn--maly' + (x === f ? ' is-wybrany' : '') + '" data-fz-otworz="' + x.id + '">' +
+            u.esc(x.rodzaj === 'inny' ? x.tytul : RODZAJE[x.rodzaj]) + (x.odpowiedzi.some((o) => o.sprawdz) ? ' <i class="kropka kropka--pilne"></i>' : '') + '</button>').join('') + '<span class="rozpychacz"></span>' + dodaj + '</div>' +
+          '<div class="karta"><h2 class="karta__tytul">' + u.esc(f.tytul) + '</h2><div class="fz-pas"><input class="pole-inline" readonly aria-label="Link dla trenerów" value="' + u.esc(g.link) + '"><button class="btn" id="fz-kopiuj">Kopiuj link</button>' +
+            '<a class="btn btn--glowny" href="' + u.esc(g.edycja) + '" target="_blank" rel="noopener">Edytuj w Google</a><a class="btn" href="' + u.esc(g.link) + '" target="_blank" rel="noopener">Podgląd</a>' +
+            (polacz ? '' : '<button class="btn" id="fz-przyjmuj">' + (f.zamkniety ? 'Wznów zapisy' : 'Zakończ zapisy') + '</button>') +
+            '<button class="ikonka" id="fz-usun" title="Usuń formularz" aria-label="Usuń formularz">✕</button></div></div>' + odpowiedziHTML(f);
+      }
     }
     podepnij(root, t, f);
   }
 
   function podepnij(root, t, f) {
     const u = U(), s = S(), el = (id) => root.querySelector('#' + id), od = () => rysuj(root, t.id);
-    root.querySelectorAll('[data-fz-nowy]').forEach((b) => b.onclick = () => {
-      const r = Object.assign({ id: u.uid('for') }, wzor(t, b.getAttribute('data-fz-nowy')));
-      s.stan().formularze.push(r); wybrany = r.id; s.zapisz(); od();
-    });
-    if (!f) return;
+    podepnijPolacz(root, od);
+    if (el('fz-ponow')) el('fz-ponow').onclick = () => { bladKonta = ''; od(); };
+    root.querySelectorAll('[data-fz-nowy]').forEach((b) => b.onclick = () => utworz(b.getAttribute('data-fz-nowy'), root, t));
+    if (!f || !el('fz-usun')) return;
     root.querySelectorAll('[data-fz-otworz]').forEach((b) => b.onclick = () => { wybrany = b.getAttribute('data-fz-otworz'); od(); });
 
-    const zmiana = (przerysuj) => {
-      f.zmieniony = true; s.zapisz();
-      if (przerysuj) { od(); return; }
-      root.querySelector('.fz-podglad').innerHTML = podgladHTML(f);
-      const b = el('fz-utworz'); if (b && trwa !== f.id) b.disabled = false;
-    };
-    root.querySelectorAll('[data-fz-f]').forEach((x) => x.oninput = () => { f[x.getAttribute('data-fz-f')] = x.value; zmiana(); });
-    root.querySelectorAll('[data-fz-pyt]').forEach((w) => {
-      const p = f.pola.find((x) => x.id === w.getAttribute('data-fz-pyt')), q = (x) => w.querySelector(x);
-      q('[data-fz=etykieta]').oninput = (e) => { p.etykieta = e.target.value; zmiana(); };
-      q('[data-fz=wymagane]').onchange = (e) => { p.wymagane = e.target.checked; zmiana(); };
-      q('[data-fz=typ]').onchange = (e) => {
-        p.typ = e.target.value; p.item = '';       /* Google nie zmienia rodzaju pytania, więc powstanie nowe */
-        if (zOpcjami(p) && !p.opcje.length) p.opcje = [''];
-        zmiana(true);
-      };
-      const usun = () => { f.pola = f.pola.filter((x) => x !== p); zmiana(true); };
-      q('[data-fz-usun]').onclick = () => p.item && f.odpowiedzi.some((o) => o.dane[p.item])
-        ? u.potwierdz('Usunąć pytanie „' + p.etykieta + '”?', 'Zebrane odpowiedzi na to pytanie też znikną.', usun) : usun();
-      w.querySelectorAll('[data-fz-op]').forEach((x) => { x.oninput = () => { p.opcje[Number(x.getAttribute('data-fz-op'))] = x.value; zmiana(); }; x.onkeydown = (e) => { if (e.key === 'Enter') q('[data-fz-op-nowa]').click(); }; });
-      w.querySelectorAll('[data-fz-op-usun]').forEach((x) => x.onclick = () => { p.opcje.splice(Number(x.getAttribute('data-fz-op-usun')), 1); zmiana(true); });
-      const n = q('[data-fz-op-nowa]');
-      if (n) n.onclick = () => { p.opcje.push(''); zmiana(true); const l = root.querySelectorAll('[data-fz-pyt="' + p.id + '"] [data-fz-op]'); l[l.length - 1].focus(); };
-    });
-    u.przeciagaj(el('fz-pytania'), '[data-fz-pyt]', '[data-fz-chwyt]', (karty) => {
-      const k = karty.map((x) => x.getAttribute('data-fz-pyt'));
-      if (k.join() === f.pola.map((p) => p.id).join()) return;
-      f.pola.sort((a, b) => k.indexOf(a.id) - k.indexOf(b.id)); zmiana();
-    });
-    el('fz-dodaj').onclick = () => {
-      const p = { id: u.uid('pyt'), kod: '', etykieta: '', typ: 'tekst', wymagane: false, opcje: [], item: '' };
-      f.pola.push(p); zmiana(true); root.querySelector('[data-fz-pyt="' + p.id + '"] .fz-tresc').focus();
-    };
-
-    if (el('fz-utworz')) el('fz-utworz').onclick = () => utworz(f.id, root, t.id);
     if (el('fz-kopiuj')) el('fz-kopiuj').onclick = () => u.kopiuj(f.google.link, 'Link skopiowany.');
     if (el('fz-przyjmuj')) el('fz-przyjmuj').onclick = (e) => {
       e.target.disabled = true;
@@ -281,5 +255,5 @@ PC.formularze = (function () {
     });
   }
 
-  return { pytaniePobytu, rysuj, zapytaj, pobierzWTle, doSprawdzenia: () => (S().stan().formularze || []).filter((f) => f.odpowiedzi.some((o) => o.sprawdz)).length };
+  return { pytaniePobytu, rysuj, zapytaj, polaczHTML, podepnijPolacz, pobierzWTle, doSprawdzenia: () => (S().stan().formularze || []).filter((f) => f.odpowiedzi.some((o) => o.sprawdz)).length };
 })();

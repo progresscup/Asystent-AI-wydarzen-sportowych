@@ -82,16 +82,14 @@ PC.widoki.zadania = (function () {
     const cel = root.querySelector('#lista-zadan');
     const q = u.klucz(filtry.szukaj);
 
-    const lista = s.stan().zadania.filter((z) => {
+    const lista = s.poKolei(s.stan().zadania.filter((z) => {
       if (filtry.pokaz === 'otwarte' && z.zrobione) return false;
       if (filtry.pokaz === 'zrobione' && !z.zrobione) return false;
       if (filtry.turniej === '_brak' && z.turniejId) return false;
       if (filtry.turniej && filtry.turniej !== '_brak' && z.turniejId !== filtry.turniej) return false;
       if (q && u.klucz([z.tytul, z.notatki].join(' ')).indexOf(q) === -1) return false;
       return true;
-    }).sort((a, b) =>
-      String(a.termin || '9999').localeCompare(String(b.termin || '9999')) ||
-      String(a.tytul).localeCompare(String(b.tytul), 'pl'));
+    }));
 
     if (!lista.length) {
       cel.innerHTML = '<div class="karta">' + u.pusto('Nic tu nie ma. Dodaj zadanie albo wygeneruj checklistę z karty turnieju.') + '</div>';

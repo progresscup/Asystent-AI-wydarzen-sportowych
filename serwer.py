@@ -5,12 +5,13 @@ Serwuje panel z tego folderu i robi to, czego przeglądarka sama nie zrobi:
 - /api/konkursy: otwarte nabory z gminy, powiatu, województwa i całej Polski (konkursy.py).
   Odczyt trzymany sześć godzin, ?odswiez=1 wymusza nowy. /api/obszary: powiaty i gminy do wyboru.
 - /api/patronaty: formularze i zasady patronatu wójta, starosty, marszałka, ministra i PZPN (patronaty.py).
-- /api/adres: czy adres z profilu istnieje (adres.py).
+- /api/adres: czy adres z profilu istnieje, /api/siedziba: jego gmina, powiat i województwo (adres.py).
 - /api/krs: publiczny odpis z rejestru (krs.py).
 - /api/ai, /api/jev, /api/pismo/*, /api/pola, /api/strona, /api/blok, /api/dopasuj, /api/tlumacz:
   praca modelu AI przez CLI na tym komputerze.
 - /api/dyplom, /api/obraz, /api/fakturownia: pliki dyplomów, zdjęcia i połączenie z Fakturownią.
 - /api/dokument, /api/qr, /api/canva: PDF regulaminu, harmonogramu i organizera, kod QR i projekt w Canvie.
+- /api/aktualizacja: czy jest nowa wersja i jej wgranie, /api/pytanie: odpowiedź bohatera z danych panelu i dokumentów marki, /api/wiedza: które foldery przeszukuje.
 - /api/kopia: kopia bazy panelu w stan/kopie, robiona sama po każdej zmianie.
 
 Dane panelu siedzą w przeglądarce (localStorage). Serwer zapisuje tylko to, co leży w folderze stan/.
@@ -28,7 +29,8 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ai          # wybór modelu: Claude Code albo Codex przez CLI
+import aktualizacja  # nowa wersja panelu
+import ai          # wybór modelu: Claude Code albo Codex przez CLI, albo własny model
 import jev         # kontrola, czy tekst robi to, o co prosi zlecenie
 import miejscowosci  # województwo klubu z nazwy miejscowości
 import zasady_ai   # zasady harmonogramu zapisane własnymi słowami
@@ -61,6 +63,8 @@ import facebook
 import mail_ai
 import poczta      # wysyłka maili przez connector Gmaila
 import partner_ai
+import wiedza  # dokumenty marki i pamięć Claude dla bohatera
+import pytanie_ai  # pytanie do bohatera „Na dziś”
 
 KATALOG = os.path.dirname(os.path.abspath(__file__))
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8790
@@ -180,9 +184,17 @@ class Uchwyt(http.server.SimpleHTTPRequestHandler):
                 return self._json(502, {"ok": False, "blad": str(e)[:200] or "źródła nie odpowiedziały"})
             return self._json(200 if d.get("ok") else 502, d)
         if sciezka == "/api/ai":
-            if not z_tego_komputera(self.client_address[0]):
+            if not z_tego_komputera(self.client_address[0]) or self._obca_strona(False):
                 return self._json(403, {"ok": False, "blad": "wybór modelu odpowiada tylko temu komputerowi"})
-            return self._json(200, ai.stan())
+            return self._json(200, ai.stan("swiezo=1" in self.path))
+        if sciezka == "/api/aktualizacja":
+            if not z_tego_komputera(self.client_address[0]) or self._obca_strona(False):
+                return self._json(403, {"ok": False, "blad": "aktualizacja odpowiada tylko temu komputerowi"})
+            return self._json(200, dict(aktualizacja.stan(), ok=True))
+        if sciezka == "/api/wiedza":
+            if not z_tego_komputera(self.client_address[0]) or self._obca_strona(False):
+                return self._json(403, {"ok": False, "blad": "foldery odpowiadają tylko temu komputerowi"})
+            return self._json(200, wiedza.stan())
         if sciezka == "/api/asystent":
             return self._json(200, {"ok": True, "rodzaje": asystent.rodzaje()})
         if sciezka == "/api/pola":
@@ -244,6 +256,9 @@ class Uchwyt(http.server.SimpleHTTPRequestHandler):
         if sciezka == "/api/adres":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(zapytanie).items()}
             return self._json(200, adres.sprawdz(*(q.get(k, "")[:120] for k in ("miejscowosc", "ulica", "kod", "woj", "gmina"))))
+        if sciezka == "/api/siedziba":
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(zapytanie).items()}
+            return self._json(200, adres.siedziba(*(q.get(k, "")[:120] for k in ("miejscowosc", "ulica", "kod", "krs", "teryt"))))
         if sciezka == "/api/krs":
             q = urllib.parse.parse_qs(zapytanie)
             d = krs.odczyt((q.get("nr") or [""])[0], (q.get("osoba") or [""])[0], "1" in (q.get("odswiez") or []))
@@ -283,7 +298,7 @@ class Uchwyt(http.server.SimpleHTTPRequestHandler):
         if sciezka == "/api/canva":
             return self._canva(None)
         if sciezka in ("/api/ai", "/api/jev", "/api/magazyn-ilosci", "/api/pola", "/api/mail", "/api/profil-ocena", "/api/historia", "/api/partner", "/api/jev-klucz", "/api/dopasuj", "/api/tlumacz", "/api/blok",
-                       "/api/strona", "/api/obraz", "/api/dyplom/wgraj", "/api/dyplom/pdf", "/api/dyplom/usun", "/api/dokument", "/api/druk", "/api/zasady", "/api/miejscowosci", "/api/osrodek", "/api/herby", "/api/czemu"):
+                       "/api/strona", "/api/obraz", "/api/dyplom/wgraj", "/api/dyplom/pdf", "/api/dyplom/usun", "/api/dokument", "/api/druk", "/api/zasady", "/api/miejscowosci", "/api/osrodek", "/api/herby", "/api/czemu", "/api/pytanie", "/api/wiedza", "/api/aktualizacja"):
             return self._ai_post(sciezka)
         if sciezka != "/api/kopia":
             return self._json(404, {"ok": False, "blad": "nieznany adres"})
@@ -522,10 +537,17 @@ class Uchwyt(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             return self._json(500, {"ok": False, "blad": type(e).__name__})
 
+    def _obca_strona(self, post):
+        """Adres własnego modelu decyduje, dokąd idzie treść, więc /api/ai nie przyjmuje zapytań z innych stron otwartych w przeglądarce."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        return host not in ("localhost", "127.0.0.1", "[::1]") or post and not (self.headers.get("Content-Type") or "").startswith("application/json")
+
     def _ai_post(self, sciezka):
         """Model AI, JEV, pomoc przy polach i tłumaczenia. Wołają program na tym komputerze, więc tylko lokalnie."""
         if not z_tego_komputera(self.client_address[0]):
             return self._json(403, {"ok": False, "blad": "ten adres odpowiada tylko temu komputerowi"})
+        if sciezka in ("/api/ai", "/api/pytanie", "/api/wiedza", "/api/aktualizacja") and self._obca_strona(True):
+            return self._json(403, {"ok": False, "blad": "ten adres odpowiada tylko panelowi"})
         try:
             dl = int(self.headers.get("Content-Length", 0))
             dane = json.loads(self.rfile.read(dl).decode("utf-8") or "{}")
@@ -550,6 +572,18 @@ class Uchwyt(http.server.SimpleHTTPRequestHandler):
                 return self._json(200, dict(miejscowosci.ustal(dane), ok=True))
             if sciezka == "/api/osrodek":
                 return self._json(200, dict(osrodek.wejscie(dane), ok=True))
+            if sciezka == "/api/wiedza":
+                return self._json(200, wiedza.wejscie(dane))
+            if sciezka == "/api/pytanie":
+                return self._json(200, dict(pytanie_ai.wejscie(dane), ok=True))
+            if sciezka == "/api/aktualizacja":
+                try:
+                    if dane.get("akcja") != "zainstaluj":
+                        return self._json(200, dict(aktualizacja.stan(True), ok=True))
+                    self._json(200, dict(aktualizacja.zainstaluj(), ok=True))
+                    return aktualizacja.uruchom_ponownie()
+                except aktualizacja.Blad as e:
+                    return self._json(200, {"ok": False, "blad": str(e)})
             if sciezka == "/api/czemu":
                 return self._json(200, dict(czemu_ai.wejscie(dane), ok=True))
             if sciezka == "/api/herby":

@@ -50,13 +50,13 @@ PC.widoki.turnieje = (function () {
     if (id !== NOWY) {
       const zesp = zespoly(id), zad = zadania(id);
       l.push({ id: 'zespoly', tytul: 'Zespoły', bezSpisu: true, jest: zesp.length, z: Number(t.limit) || 0, html: () => zespolyHTML(t, id, zesp) },
-        { id: 'zadania', tytul: 'Zadania', jest: zad.filter((z) => z.zrobione).length, z: zad.length, html: () => zadaniaHTML(zad) });
+        { id: 'zadania', tytul: 'Zadania', jest: zad.filter((z) => z.zrobione).length, z: zad.length, html: () => '<div id="tz-zadania">' + zadaniaHTML(zad) + '</div>' });
     }
     return l;
   }
 
   function zespoly(id) { return S().zespolyTurnieju(id).filter((z) => z.status !== 'Rezygnacja'); }
-  function zadania(id) { return S().stan().zadania.filter((z) => z.turniejId === id).sort((x, y) => String(x.termin).localeCompare(String(y.termin))); }
+  function zadania(id) { return S().poKolei(S().stan().zadania.filter((z) => z.turniejId === id)); }
 
   function zespolyHTML(t, id, zesp) {
     const u = U(), b = S().bilansTurnieju(id);
@@ -91,14 +91,46 @@ PC.widoki.turnieje = (function () {
 
   function zadaniaHTML(lista) {
     const u = U();
-    return (lista.length ? '<ul class="lista-prosta">' + lista.map((z) => {
-      const d = u.doDni(z.termin);
-      const kolor = z.zrobione || S().poTurnieju(z) ? 'neutralny' : d < 0 ? 'czerwony' : d <= 3 ? 'bursztyn' : 'neutralny';
-      return '<li><input type="checkbox" class="zadanie-check" data-zad="' + z.id + '"' + (z.zrobione ? ' checked' : '') + ' aria-label="' + u.esc(z.tytul) + '">' +
-        '<span class="' + (z.zrobione ? 'zadanie--zrobione' : '') + '">' + u.esc(z.tytul) + '</span><span class="rozpychacz"></span>' +
-        '<span class="male">' + u.fmtData(z.termin) + '</span>' + u.znacznik(u.wzglednie(z.termin), kolor) + '</li>';
-    }).join('') + '</ul>' : '') +
-      '<div class="wn__przyciski"><button class="btn btn--maly" id="gen-checklista">Dodaj rytm tygodniowy</button></div>';
+    return '<ul class="lista-prosta tz-zad">' + lista.map((z) => {
+      const d = u.doDni(z.termin), nazwa = u.esc(z.tytul || 'nowe zadanie');
+      const kolor = z.zrobione || S().poTurnieju(z) || d === null ? 'neutralny' : d < 0 ? 'czerwony' : d <= 3 ? 'bursztyn' : 'neutralny';
+      return '<li data-zad="' + z.id + '" class="' + (z.zrobione ? 'zadanie--zrobione' : S().poTerminie(z) && !S().poTurnieju(z) ? 'zadanie--zalegle' : '') + '">' +
+        '<input type="checkbox" class="zadanie-check"' + (z.zrobione ? ' checked' : '') + ' aria-label="Zrobione: ' + nazwa + '">' +
+        '<textarea class="tz-zad__tytul" rows="1" placeholder="co do zrobienia" aria-label="Treść zadania">' + u.esc(z.tytul) + '</textarea>' +
+        '<span class="tz-zad__data" title="Zmień termin"><span>' + (z.termin ? u.fmtData(z.termin) : 'bez terminu') + '</span><input type="date" value="' + u.esc(z.termin || '') + '" aria-label="Termin: ' + nazwa + '"></span>' +
+        '<span class="tz-zad__ile">' + (z.termin ? u.znacznik(u.wzglednie(z.termin), kolor) : '') + '</span>' +
+        '<button class="ikonka" data-zad-usun title="Usuń zadanie" aria-label="Usuń zadanie: ' + nazwa + '">✕</button></li>';
+    }).join('') + '</ul><div class="wn__przyciski"><button class="btn btn--maly" id="tz-zad-nowe">+ Zadanie</button></div>';
+  }
+
+  /* Zadanie poprawia się w wierszu: treść, termin i ✕. Po zmianie rysuje się sama lista, reszta strony zostaje. */
+  function podepnijZadania(root, id) {
+    const u = U(), s = S(), box = root.querySelector('#tz-zadania');
+    if (!box) return;
+    const po = () => { box.innerHTML = zadaniaHTML(zadania(id)); podepnijZadania(root, id); PC.wniosek.odswiez(root); PC.odswiezMenu(); };
+    const usun = (zid) => { s.usunCicho('zadania', zid); po(); };
+    box.querySelectorAll('li[data-zad]').forEach((li) => {
+      const zid = li.getAttribute('data-zad'), z = s.znajdz('zadania', zid), tytul = li.querySelector('textarea'), data = li.querySelector('[type=date]');
+      const wys = () => { tytul.style.height = 'auto'; tytul.style.height = tytul.scrollHeight + 'px'; };
+      wys(); tytul.oninput = wys;
+      tytul.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); tytul.blur(); } };
+      tytul.onblur = () => {
+        const w = tytul.value.replace(/\s+/g, ' ').trim();
+        if (w) { if (w !== z.tytul) s.aktualizujCicho('zadania', zid, { tytul: w }); } else if (z.tytul) { tytul.value = z.tytul; wys(); } else setTimeout(() => { if (s.znajdz('zadania', zid) && !z.tytul && !li.contains(document.activeElement)) usun(zid); }, 200);
+      };
+      li.querySelector('.zadanie-check').onchange = (e) => { s.aktualizujCicho('zadania', zid, { zrobione: e.target.checked, status: e.target.checked ? 'Zrobione' : 'Do zrobienia' }); po(); };
+      data.onclick = () => { try { data.showPicker(); } catch (e) { /* starsza przeglądarka: zostaje wpisanie z klawiatury */ } };
+      /* data wpisywana z klawiatury zmienia się po każdej cyfrze, więc lista układa się dopiero po wyjściu z pola */
+      let stara = data.value;
+      data.onchange = () => { const w = data.value; if (w && w < '2000') return; s.aktualizujCicho('zadania', zid, { termin: w }); li.querySelector('.tz-zad__data > span').textContent = w ? u.fmtData(w) : 'bez terminu'; };
+      data.onblur = () => { if (data.value !== stara && (!data.value || data.value >= '2000')) { stara = data.value; setTimeout(() => { if (document.body.contains(li)) po(); }, 200); } };
+      li.querySelector('[data-zad-usun]').onclick = () => { if (!z.tytul) { usun(zid); return; } u.potwierdz('Usunąć zadanie?', '„' + z.tytul + '” zniknie z tego turnieju.', () => usun(zid)); };
+    });
+    box.querySelector('#tz-zad-nowe').onclick = () => {
+      const n = { id: u.uid('zad'), tytul: '', termin: '', turniejId: id, kategoria: '', priorytet: 'Zwykły', status: 'Do zrobienia', zrobione: false, notatki: '' };
+      s.dodajCicho('zadania', n); po();
+      const el = root.querySelector('li[data-zad="' + n.id + '"] textarea'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }
+    };
   }
 
   function strona(root, id) {
@@ -224,11 +256,6 @@ PC.widoki.turnieje = (function () {
       s.usun('turnieje', id);
       u.toast('Turniej usunięty razem z jego zespołami i zadaniami.');
     }));
-    klik('#gen-checklista', () => {
-      let n = 0;
-      zachowaj(() => s.zmien((db) => { n = PC.seed.rytmDlaTurnieju(db, t); }));
-      u.toast(n ? 'Dodano ' + n + ' zadań.' : 'Wszystko z szablonu już jest.');
-    });
     listaStron(); podglad();
     const wydaj = (co) => (e) => {
       if (brakuje()) return;
@@ -239,14 +266,7 @@ PC.widoki.turnieje = (function () {
     klik('#zaproszenie-canva', wydaj('canva'));
     klik('#dodaj-zespol', () => PC.widoki.zespoly.nowy(id));
     klik('#csv-zespoly', () => PC.widoki.zespoly.eksportCSV(zespoly(id), t.nazwa));
-    root.querySelectorAll('[data-zad]').forEach((el) => {
-      el.onchange = () => {
-        s.aktualizujCicho('zadania', el.getAttribute('data-zad'), { zrobione: el.checked, status: el.checked ? 'Zrobione' : 'Do zrobienia' });
-        el.nextElementSibling.classList.toggle('zadanie--zrobione', el.checked);
-        PC.wniosek.odswiez(root);
-        PC.odswiezMenu();
-      };
-    });
+    podepnijZadania(root, id);
   }
 
   function kaf(etykieta, wartosc, opis, kolor) {
@@ -330,7 +350,7 @@ PC.widoki.turnieje = (function () {
 
   return {
     tytul: 'Turnieje',
-    podtytul: 'Kalendarz cyklu, obsada i rytm tygodniowy',
+    podtytul: 'Kalendarz cyklu, obsada i zadania',
     render, szczegoly, nowy
   };
 })();

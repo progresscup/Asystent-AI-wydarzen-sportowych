@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 
 import bip
+import fundacje
 from obszary import WOJEWODZTWA, _nazwa, _terc, obszar, obszary
 from siec import czysty, pobierz, publiczny
 
@@ -65,9 +66,11 @@ ZAPOWIEDZI = [
     {"tytul": "Aktywni Lokalnie", "kiedy": "I kwartał 2027", "do": "2027-03-31", "kwota": "do 50 tys. zł",
      "opis": "Dofinansowanie otwartych, ogólnodostępnych imprez i zajęć sportowo-rekreacyjnych: turnieje, biegi, festiwale sportowe, zajęcia dla "
              "rodzin. Wnioskodawcy: kluby, stowarzyszenia i fundacje prowadzące działalność w obszarze kultury fizycznej oraz działalność pożytku publicznego."},
-    {"tytul": "Aktywne Ligi Amatorskie", "kiedy": "grudzień 2026", "do": "2026-12-31", "kwota": "do 100 tys. zł",
-     "opis": "Amatorskie ligi w sportach drużynowych i indywidualnych. Wnioskodawcy: kluby, stowarzyszenia i fundacje prowadzące działalność "
-             "w obszarze kultury fizycznej oraz działalność pożytku publicznego."},
+    # termin z „Pytań i odpowiedzi” do planu, warunki z regulaminu edycji 2026; ogłasza operator, nie ministerstwo
+    {"tytul": "Program KLUB", "kiedy": "I kwartał 2027", "do": "2027-03-31", "kwota": "12 tys. zł dla klubu jednosekcyjnego, 17 tys. zł dla wielosekcyjnego",
+     "kto": "Ministerstwo Sportu i Turystyki, operator: Krajowe Zrzeszenie LZS", "link": "https://rzadowyprogramklub.pl/", "szukaj": r"program\w*\s+[„\"]?klub(?!\s+pro)\b",
+     "opis": "Szkolenie sportowe dzieci i młodzieży w klubie: wynagrodzenia trenerów, sprzęt, obóz sportowy. Wnioskodawcy: kluby sportowe działające jako "
+             "stowarzyszenie. W edycji 2026: co najmniej 3 lata działalności i do 250 tys. zł dotacji publicznych na szkolenie w poprzednim roku."},
 ]
 
 # Nabór spoza własnej gminy i powiatu musi mieć związek ze sportem, dziećmi albo wydarzeniem.
@@ -221,10 +224,10 @@ def _z_msit() -> list:
 def _zapowiedzi(pozycje: list) -> list:
     dzis = datetime.date.today().isoformat()
     tytuly = " ".join(p["tytul"] for p in pozycje).lower()
-    return [dict({k: z[k] for k in ("tytul", "kiedy", "kwota", "opis")}, link=PLAN_MSIT + "#" + z["tytul"].lower().replace(" ", "-"), termin="",
+    return [dict({k: z[k] for k in ("tytul", "kiedy", "kwota", "opis")}, link=z.get("link") or PLAN_MSIT + "#" + z["tytul"].lower().replace(" ", "-"), termin="",
                  zapowiedz=True, caloroczny=False, miejsce="Cała Polska", poziom="krajowy", budzet="", sport=True, moj=False, inne=[],
-                 kto="Ministerstwo Sportu i Turystyki", zrodlo="plan ministerstwa", data="")
-            for z in ZAPOWIEDZI if z["do"] >= dzis and z["tytul"].lower() not in tytuly]
+                 kto=z.get("kto") or "Ministerstwo Sportu i Turystyki", zrodlo="plan ministerstwa", data="")
+            for z in ZAPOWIEDZI if z["do"] >= dzis and not re.search(z.get("szukaj") or re.escape(z["tytul"].lower()), tytuly)]
 
 
 def _urzad(kod: str, o: dict, poziom: str) -> dict:
@@ -246,6 +249,9 @@ def tresc(p: dict, limit: int = 3000) -> str:
         return ""
     if p.get("poziom") in ("gmina", "powiat") and "ngo.pl" not in p["link"]:
         return bip.strona(p["link"], str(p.get("tytul") or ""))[:limit]
+    staly = fundacje.tresc(p["link"])
+    if staly:
+        return staly[:limit]
     t = czysty(pobierz(p["link"]))
     if "fundusze.ngo.pl" in p["link"]:
         start = t.find(" Reklama ")
@@ -258,10 +264,13 @@ def tresc(p: dict, limit: int = 3000) -> str:
 # ---------- całość ----------
 
 def _klucz_konkursu(p: dict) -> str:
-    """Ten sam konkurs ma w każdym źródle inny tytuł, ale tę samą nazwę w cudzysłowie."""
+    """Ten sam konkurs ma w każdym źródle inny tytuł, ale tę samą nazwę w cudzysłowie albo po „nabór wniosków do”."""
+    if p.get("staly"):
+        return p["link"]
     nazwy = re.findall(r"[„\"”]\s*([^„”\"]{10,}?)\s*[\"”“]", p["tytul"] + " " + p["opis"])
     numer = re.search(r"(pierwsz|drug|trzeci|czwart|piąt|szóst|siódm|ósm|dziewiąt|dziesiąt)\w*\s+otwart\w+\s+konkurs", p["tytul"], re.I)
-    rdzen = nazwy[0] if nazwy else numer.group(1) + " otwarty" if numer else p["tytul"]
+    program = re.search(r"nab[oó]r\w*\s+wniosk\w+\s+(?:do|w ramach)\s+(.{10,})", p["tytul"], re.I)
+    rdzen = program.group(1) if program else nazwy[0] if nazwy else numer.group(1) + " otwarty" if numer else p["tytul"]
     return p["poziom"] + "|" + re.sub(r"[^a-ząćęłńóśźż]+", "", rdzen.lower())
 
 
@@ -294,6 +303,7 @@ def konkursy(wojewodztwo: str = "", powiat: str = "", gmina: str = "", nr_krs: s
     for z in KANALY:
         if not z.get("woj") or z["woj"] == o["wojewodztwo"]:
             zadania.append((z, lambda z=z: _z_rss(z, o)))
+    zadania += fundacje.zadania(o)
     with ThreadPoolExecutor(max_workers=2) as tp:
         szczeble = [(o["pow"], "powiat")] if o["pow"] else []
         if o["gmi"] and int(o["pow"][2:4]) < 61:
@@ -311,11 +321,11 @@ def konkursy(wojewodztwo: str = "", powiat: str = "", gmina: str = "", nr_krs: s
         except Exception as e:
             return {"nazwa": z["nazwa"], "url": z["url"], "ile": 0, "blad": str(e)[:160] or "brak odpowiedzi", "lokalne": bool(z.get("lokalne"))}, []
 
-    with ThreadPoolExecutor(max_workers=8) as tp:
+    with ThreadPoolExecutor(max_workers=12) as tp:
         wyniki = list(tp.map(wykonaj, zadania))
         zebrane = [p for _, lista in wyniki for p in lista]
-        bez_terminu = [p for p in zebrane if not p["termin"] and p["zrodlo"] not in ("fundusze.ngo.pl", "BIP")]
-        zebrane = [p for p in zebrane if p["termin"] or p["zrodlo"] in ("fundusze.ngo.pl", "BIP")] + list(tp.map(_doczytaj_termin, bez_terminu))
+        bez_terminu = [p for p in zebrane if not p["termin"] and not p.get("staly") and p["zrodlo"] not in ("fundusze.ngo.pl", "BIP")]
+        zebrane = [p for p in zebrane if p["termin"] or p.get("staly") or p["zrodlo"] in ("fundusze.ngo.pl", "BIP")] + list(tp.map(_doczytaj_termin, bez_terminu))
 
     dzis = datetime.date.today().isoformat()
     moje = {_nazwa(x) for x in (o["powiat"], o["gmina"], re.sub(r"\s*\(.*\)$", "", o["gmina"])) if x}
@@ -324,7 +334,7 @@ def konkursy(wojewodztwo: str = "", powiat: str = "", gmina: str = "", nr_krs: s
         if p["termin"] and p["termin"] < dzis:
             continue
         # ogłoszenie bez terminu liczy się, gdy jest świeże albo dotyczy przyszłego roku; reszta to wpisy sprzed lat
-        if not p["termin"] and not p["caloroczny"] and p["zrodlo"] != "fundusze.ngo.pl" \
+        if not p["termin"] and not p["caloroczny"] and not p.get("staly") and p["zrodlo"] != "fundusze.ngo.pl" \
                 and not (p["data"] and _swieze(p["data"])) and str(datetime.date.today().year + 1) not in p["tytul"]:
             continue
         p = dict(p, moj=p["poziom"] in ("gmina", "powiat") and (p["zrodlo"] != "fundusze.ngo.pl" or _nazwa(p["miejsce"]) in moje))
@@ -334,7 +344,7 @@ def konkursy(wojewodztwo: str = "", powiat: str = "", gmina: str = "", nr_krs: s
     zrodla = [w[0] for w in wyniki] + [{"nazwa": z["nazwa"], "url": z["url"], "ile": 0, "lokalne": True, "blad": "" if z["nie"] == "brak" else z["nie"],
                                         "brak": z["nie"] == "brak"} for z in urzedy if z.get("nie")]
     d = {"ok": not zrodla[0]["blad"] or bool(pozycje), "pobrano": time.strftime("%Y-%m-%d %H:%M"), "obszar": o, "zrodla": zrodla,
-         "pozycje": _scal(pozycje) + _zapowiedzi(pozycje)}
+         "pozycje": fundacje.scal(_scal(pozycje)) + _zapowiedzi(pozycje)}
     if d["ok"]:
         _pamiec[klucz] = (time.time(), d)
     else:
