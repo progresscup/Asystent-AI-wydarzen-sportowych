@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Składa instalatory z wydanie/panel. Działa na Macu: u autora i w GitHub Actions.
+"""Składa instalatory z wydanie/panel. Na Macu składa wszystkie, na Linuksie win-x64 i linux-x64.
 
     python3 instalatory/zbuduj-instalatory.py                 wszystkie
     python3 instalatory/zbuduj-instalatory.py mac-arm64       jeden: mac-arm64, mac-x64, win-x64, linux-x64
@@ -26,7 +26,7 @@ NAZWA = "Turniejowy Asystent AI"
 IKONY = os.path.join(TU, "ikony")
 with open(os.path.join(PANEL, "wersja.json"), encoding="utf-8") as f:
     WERSJA = json.load(f)["wersja"]
-PY = os.path.join(SKL, "mac-arm64" if platform.machine() == "arm64" else "mac-x64", "python", "bin", "python3")       # ta sama wersja co w instalatorach, więc kompiluje dla wszystkich
+PY = os.path.join(SKL, "linux-x64" if sys.platform == "linux" else "mac-arm64" if platform.machine() == "arm64" else "mac-x64", "python", "bin", "python3")       # ta sama wersja co w instalatorach, więc kompiluje dla wszystkich
 ZBEDNE = ("idlelib", "ensurepip", "pydoc_data", "test", "turtledemo", "lib2to3", "site-packages/pip")
 
 
@@ -37,7 +37,7 @@ def sh(*p, **kw):
 def kopia(skad, dokad):
     """Kopia przez klony APFS: szybka i prawie nie zajmuje dysku."""
     os.makedirs(os.path.dirname(dokad), exist_ok=True)
-    sh("cp", "-Rc", skad, dokad)
+    sh("cp", "-Rc" if sys.platform == "darwin" else "-R", skad, dokad)
 
 
 def srodek(system, cel):

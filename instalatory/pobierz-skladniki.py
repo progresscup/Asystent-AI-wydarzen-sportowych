@@ -68,7 +68,7 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(4) as w:
         list(w.map(system, SYSTEMY))
     n = os.path.join(SKL, "narzedzia")
-    if not os.path.isfile(os.path.join(n, "bin", "dmgbuild")):
+    if sys.platform == "darwin" and not os.path.isfile(os.path.join(n, "bin", "dmgbuild")):
         subprocess.run([sys.executable, "-m", "venv", n], check=True)
         subprocess.run([os.path.join(n, "bin", "pip"), "install", "--quiet", "dmgbuild==1.6.5"], check=True)
     print(SKL)

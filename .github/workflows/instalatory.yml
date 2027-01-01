@@ -11,20 +11,26 @@ permissions:
   contents: read
 jobs:
   zbuduj:
-    runs-on: macos-15-intel      # na Maca z procesorem Apple GitHub potrafi kazać czekać bardzo długo, Intel rusza od razu
+    strategy:
+      matrix:
+        include:
+          - {system: ubuntu-latest, pliki: win-x64 linux-x64}
+          - {system: macos-15-intel, pliki: mac-arm64 mac-x64}      # Intel, bo na Maca z procesorem Apple GitHub potrafi kazać czekać bardzo długo
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Numer tagu i wersja.json muszą się zgadzać
         if: github.ref_type == 'tag'
         run: test "v$(python3 -c 'import json;print(json.load(open("wersja.json"))["wersja"])')" = "$GITHUB_REF_NAME"
-      - run: brew install --quiet makensis squashfs
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy nsis squashfs-tools
       - run: python3 instalatory/pobierz-skladniki.py
       - run: python3 zbuduj.py
-      - run: python3 instalatory/zbuduj-instalatory.py
+      - run: python3 instalatory/zbuduj-instalatory.py ${{ matrix.pliki }}
       - uses: actions/upload-artifact@v7
         with:
-          name: instalatory
+          name: instalatory-${{ runner.os }}
           path: wydanie/instalatory/
           compression-level: 0
           retention-days: 7
@@ -44,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: {name: instalatory, path: gotowe}
+        with: {pattern: instalatory-*, merge-multiple: true, path: gotowe}
       - run: python3 instalatory/proba.py gotowe/${{ matrix.plik }}
         shell: bash
   proba-apple:                   # nie wstrzymuje wydania, bo czeka w kolejce; gdy się nie uda, GitHub wyśle maila
@@ -54,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: {name: instalatory, path: gotowe}
+        with: {pattern: instalatory-*, merge-multiple: true, path: gotowe}
       - run: python3 instalatory/proba.py gotowe/Turniejowy-Asystent-AI-Mac-Apple.dmg
   wydaj:
     needs: proba
@@ -64,7 +70,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: {name: instalatory, path: gotowe}
+        with: {pattern: instalatory-*, merge-multiple: true, path: gotowe}
       - run: gh release create "$GITHUB_REF_NAME" gotowe/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Turniejowy Asystent AI ${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
