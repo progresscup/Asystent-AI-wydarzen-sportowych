@@ -1,5 +1,6 @@
 # Nowa wersja: podnieś numer w wersja.json, wyślij zmiany i otaguj je tym samym numerem, np. v1.1.
-# GitHub złoży instalatory, uruchomi każdy na jego systemie i dopiero wtedy wyda wersję.
+# GitHub złoży instalatory, uruchomi na próbę na Windowsie, Macu Intel i Linuksie i dopiero wtedy wyda wersję.
+# Plik dla Maców z procesorem Apple przechodzi próbę osobno.
 # Stałe linki na stronie prowadzą do releases/latest/download/, więc strony nie trzeba zmieniać.
 name: Instalatory
 on:
@@ -10,7 +11,7 @@ permissions:
   contents: read
 jobs:
   zbuduj:
-    runs-on: macos-15
+    runs-on: macos-15-intel      # na Maca z procesorem Apple GitHub potrafi kazać czekać bardzo długo, Intel rusza od razu
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +35,6 @@ jobs:
       matrix:
         include:
           - {system: windows-latest, plik: Turniejowy-Asystent-AI-Windows.exe}
-          - {system: macos-15, plik: Turniejowy-Asystent-AI-Mac-Apple.dmg}
           - {system: macos-15-intel, plik: Turniejowy-Asystent-AI-Mac-Intel.dmg}
           - {system: ubuntu-latest, plik: Turniejowy-Asystent-AI-Linux.AppImage}
     runs-on: ${{ matrix.system }}
@@ -47,6 +47,15 @@ jobs:
         with: {name: instalatory, path: gotowe}
       - run: python3 instalatory/proba.py gotowe/${{ matrix.plik }}
         shell: bash
+  proba-apple:                   # nie wstrzymuje wydania, bo czeka w kolejce; gdy się nie uda, GitHub wyśle maila
+    needs: zbuduj
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: instalatory, path: gotowe}
+      - run: python3 instalatory/proba.py gotowe/Turniejowy-Asystent-AI-Mac-Apple.dmg
   wydaj:
     needs: proba
     if: github.ref_type == 'tag'

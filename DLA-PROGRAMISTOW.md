@@ -109,7 +109,7 @@ W folderze z `.git` aktualizacja jest wyłączona, tam służy `git pull`. Numer
 Paczka ZIP i `wersja.json` z sumą idą na progresscup.pl razem.
 
 **Instalatory.** Po wysłaniu tagu z numerem z `wersja.json` (`git tag v1.2 && git push origin v1.2`) GitHub Actions składa pliki na Windowsa, Maca i Linuksa,
-uruchamia każdy na jego systemie i wydaje wersję. Linki `releases/latest/download/…` prowadzą zawsze do najnowszej. Kod: `.github/workflows/instalatory.yml`, `instalatory/`.
+uruchamia je na próbę i wydaje wersję. Wydanie czeka na Windowsa, Maca Intel i Linuksa; próba na Macu z procesorem Apple idzie osobno, bo tam GitHub ma długą kolejkę. Linki `releases/latest/download/…` prowadzą zawsze do najnowszej. Kod: `.github/workflows/instalatory.yml`, `instalatory/`.
 
 **Gotowość turnieju.** Karta turnieju ma w spisie wszystkie zakładki przygotowania i obsługi. Przy każdej stoi, ile jest
 zrobione, a przy dziale średnia w procentach. Liczy się z danych zakładek, bez odhaczania. Kod: `js/gotowosc.js`.

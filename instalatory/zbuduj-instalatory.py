@@ -11,6 +11,7 @@ Z certyfikatem Apple „Developer ID Application” w pęku kluczy podpisuje nim
 
 import json
 import os
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ NAZWA = "Turniejowy Asystent AI"
 IKONY = os.path.join(TU, "ikony")
 with open(os.path.join(PANEL, "wersja.json"), encoding="utf-8") as f:
     WERSJA = json.load(f)["wersja"]
-PY = os.path.join(SKL, "mac-arm64", "python", "bin", "python3")       # ta sama wersja co w instalatorach, więc kompiluje dla wszystkich
+PY = os.path.join(SKL, "mac-arm64" if platform.machine() == "arm64" else "mac-x64", "python", "bin", "python3")       # ta sama wersja co w instalatorach, więc kompiluje dla wszystkich
 ZBEDNE = ("idlelib", "ensurepip", "pydoc_data", "test", "turtledemo", "lib2to3", "site-packages/pip")
 
 
