@@ -1,0 +1,61 @@
+# Nowa wersja: podnieś numer w wersja.json, wyślij zmiany i otaguj je tym samym numerem, np. v1.1.
+# GitHub złoży instalatory, uruchomi każdy na jego systemie i dopiero wtedy wyda wersję.
+# Stałe linki na stronie prowadzą do releases/latest/download/, więc strony nie trzeba zmieniać.
+name: Instalatory
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  zbuduj:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Numer tagu i wersja.json muszą się zgadzać
+        if: github.ref_type == 'tag'
+        run: test "v$(python3 -c 'import json;print(json.load(open("wersja.json"))["wersja"])')" = "$GITHUB_REF_NAME"
+      - run: brew install --quiet makensis squashfs
+      - run: python3 instalatory/pobierz-skladniki.py
+      - run: python3 zbuduj.py
+      - run: python3 instalatory/zbuduj-instalatory.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: instalatory
+          path: wydanie/instalatory/
+          compression-level: 0
+          retention-days: 7
+  proba:
+    needs: zbuduj
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: windows-latest, plik: Turniejowy-Asystent-AI-Windows.exe}
+          - {system: macos-15, plik: Turniejowy-Asystent-AI-Mac-Apple.dmg}
+          - {system: macos-15-intel, plik: Turniejowy-Asystent-AI-Mac-Intel.dmg}
+          - {system: ubuntu-latest, plik: Turniejowy-Asystent-AI-Linux.AppImage}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: instalatory, path: gotowe}
+      - run: python3 instalatory/proba.py gotowe/${{ matrix.plik }}
+        shell: bash
+  wydaj:
+    needs: proba
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: instalatory, path: gotowe}
+      - run: gh release create "$GITHUB_REF_NAME" gotowe/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Turniejowy Asystent AI ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

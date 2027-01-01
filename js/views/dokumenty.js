@@ -212,16 +212,13 @@ PC.widoki.dokumenty = (function () {
     numerStrony(root);
   }
 
-  /* Strona dopasowana do szerokości karty; kolejne strony leżą obok, przewijane w bok.
-     zoom zamiast transform, bo zmienia też rozmiar w układzie i pasek przewijania liczy się dobrze. */
+  /* Strona dopasowana do szerokości karty; kolejne strony leżą obok, przewijane w bok. */
   function skaluj(root) {
     const ramka = root.querySelector('#ks-podglad');
     const skala = root.querySelector('#ks-podglad-skala');
     const strona = skala && skala.querySelector('.ks__strona');
     if (!ramka || !strona) return;
-    skala.style.zoom = 1;
-    const k = Math.min(1, ramka.clientWidth / strona.offsetWidth);
-    skala.style.zoom = k;
+    PC.util.pomniejsz(skala, Math.min(1, ramka.clientWidth / strona.offsetWidth));
   }
 
   function numerStrony(root) {

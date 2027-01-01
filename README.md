@@ -35,7 +35,16 @@ Prowadzi Twój turniej piłkarski od zapisów po dyplomy. Za darmo, na Twoim kom
 
 ## Jak uruchomić
 
-Na GitHubie kliknij „Code”, potem „Download ZIP”, i rozpakuj folder. Kroki dla każdego systemu są na [stronie pobierania](https://progresscup.pl/pobieranie).
+Pobierz plik dla swojego systemu i otwórz go:
+
+- [Windows](https://github.com/progresscup/Asystent-AI-wydarzen-sportowych/releases/latest/download/Turniejowy-Asystent-AI-Windows.exe)
+- [Mac z procesorem Apple](https://github.com/progresscup/Asystent-AI-wydarzen-sportowych/releases/latest/download/Turniejowy-Asystent-AI-Mac-Apple.dmg)
+- [Mac z procesorem Intel](https://github.com/progresscup/Asystent-AI-wydarzen-sportowych/releases/latest/download/Turniejowy-Asystent-AI-Mac-Intel.dmg)
+- [Linux](https://github.com/progresscup/Asystent-AI-wydarzen-sportowych/releases/latest/download/Turniejowy-Asystent-AI-Linux.AppImage)
+
+Python i biblioteki są w środku. Panel działa wyłącznie na tym komputerze.
+
+### Z kodu źródłowego
 
 Potrzebny jest [Python](https://www.python.org/downloads/) 3.9 lub nowszy. Na Macu kliknij dwa razy `start.command`:
 za pierwszym razem pobierze biblioteki do folderu `.venv`. Na innym komputerze uruchom w folderze panelu:
@@ -46,8 +55,6 @@ python3 serwer.py 8790
 ```
 
 i otwórz http://localhost:8790/. Na Windowsie zamiast `python3` wpisz `py`.
-
-Serwer słucha wyłącznie na tym komputerze (127.0.0.1).
 
 ## Co możesz podpiąć
 

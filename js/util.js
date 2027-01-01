@@ -447,9 +447,16 @@ PC.util = (function () {
   function dopasujKartke(box) {
     const k = box.firstElementChild;
     if (!k || !box.clientWidth) return;
-    k.style.zoom = 1;
-    const szer = k.offsetWidth;
-    if (szer) k.style.zoom = box.clientWidth / szer;
+    if (k.offsetWidth) pomniejsz(k, box.clientWidth / k.offsetWidth);
+  }
+  /* transform zamiast zoom: telefony nie rysują pisma poniżej 8 px, więc przy zoom napisy nachodzą na siebie.
+     Ujemne marginesy oddają miejsce, którego transform nie zwalnia. */
+  function pomniejsz(el, skala) {
+    const odPrawej = getComputedStyle(el.parentElement).direction === 'rtl';
+    el.style.transformOrigin = odPrawej ? '100% 0' : '0 0';
+    el.style.transform = 'scale(' + skala + ')';
+    el.style.marginBottom = el.offsetHeight * (skala - 1) + 'px';
+    el.style.marginInlineEnd = el.offsetWidth * (skala - 1) + 'px';
   }
 
   /* Zmiana kolejności bloków w kolumnie: przeciąganie za uchwyt albo strzałki góra/dół na uchwycie. */
@@ -635,7 +642,7 @@ PC.util = (function () {
     zl, liczba, klucz,
     toast, modal, zamknijModal, potwierdz, formularz, poleHTML,
     pobierz, csv, wczytajPlik, kopiuj,
-    znacznik, jevHTML, pasek, pusto, podgladKartki, drukujArkusz, druk, guzikPDF, pobierzWydruk, przeciagaj, etykietaTurnieju,
+    znacznik, jevHTML, pasek, pusto, podgladKartki, pomniejsz, drukujArkusz, druk, guzikPDF, pobierzWydruk, przeciagaj, etykietaTurnieju,
     komorka, podepnijKomorki, fokusNa, przywrocFokus, zaplanujOdswiezenie
   };
 })();

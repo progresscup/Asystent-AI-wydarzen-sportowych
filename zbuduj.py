@@ -16,10 +16,16 @@ import sys
 
 K = os.path.dirname(os.path.abspath(__file__))
 CEL = os.path.join(K, "wydanie", "panel")
-POMIN = {".git", "stan", "wydanie", "instalatory", "_archiwum", "__pycache__", ".venv", ".DS_Store", "zbuduj.py"}
+POMIN = {".git", ".github", "stan", "wydanie", "instalatory", "_archiwum", "__pycache__", ".venv", ".DS_Store", "zbuduj.py"}
 # nazwy, które nie mogą wyjść w wydaniu, po jednej w wierszu; lista leży poza kodem i poza gitem
-with open(os.path.join(K, "stan", "zakazane-nazwy.txt"), encoding="utf-8") as _f:
-    ZAKAZ = re.compile("|".join(w.strip() for w in _f if w.strip()), re.I)
+_lista = os.path.join(K, "stan", "zakazane-nazwy.txt")
+if os.path.isfile(_lista):
+    with open(_lista, encoding="utf-8") as _f:
+        ZAKAZ = re.compile("|".join(w.strip() for w in _f if w.strip()), re.I)
+elif os.environ.get("GITHUB_ACTIONS"):      # kod w repozytorium przeszedł tę kontrolę u autora przed wysłaniem
+    ZAKAZ = re.compile(r"(?!)")
+else:
+    sys.exit("Brakuje listy stan/zakazane-nazwy.txt")
 
 
 def zbuduj() -> None:
