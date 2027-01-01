@@ -224,15 +224,7 @@
 
 .pw-pole input[type=text],.pw-pole textarea,.pw-pasek select,.pw-pasek input[type=text],.pd__karta select{box-sizing:border-box;padding:8px 11px;font-size:13.5px;font-family:inherit;color:var(--tekst);background:var(--panel);border:1px solid var(--linia-mocna);border-radius:var(--r-s)}
 .pa-kontekst,[data-status]{box-sizing:border-box;padding:8px 11px;font:inherit;font-size:13.5px;color:var(--tekst);background:var(--panel);border:1px solid var(--linia-mocna);border-radius:var(--r-s)}
-/* Telefon: menu jako przewijany pasek ikon, bez wyboru modelu (jest w Podpięciach). */
 @media (max-width:900px){
-  .sidebar .aim{display:none}
-  .sidebar{background:#000}.sidebar .marka{flex:none;min-height:0;border:0}.sidebar .marka__logo{width:150px}
-  .sidebar .nawigacja a.is-aktywny{background:#2f323a}
-  .sidebar .nawigacja,.sidebar .nawigacja__sekcja{display:flex;align-items:center;flex:none;margin:0;overflow:visible;border:0}
-  .sidebar .nawigacja__tytul{display:none}
-  .sidebar .wybor-eventu{width:150px;flex:none;margin:0 6px}
-  .sidebar .nawigacja__sekcja:last-child .wybor-eventu{display:none}
   .zakladki{overflow-x:auto}.zakladki button{white-space:nowrap;flex:none}
   #view,#view>*{min-width:0;max-width:100%}.main{min-width:0;width:100%}
   .filtry select,.filtry input{max-width:100%}.karta__naglowek{flex-wrap:wrap}
@@ -274,13 +266,7 @@
 html{scroll-padding-top:112px;overscroll-behavior:none}
 .sidebar{overscroll-behavior:none}
 .marka,.topbar{position:sticky;top:0;z-index:20;flex:none}
-@media (max-width:900px){
-  html{scroll-padding-top:124px}
-  .marka{position:static;box-shadow:none;padding:0 14px}
-  .sidebar{position:sticky;top:0;z-index:21;height:60px;box-sizing:border-box}
-  .topbar{top:60px;min-height:52px;padding:8px 16px 11px}
-  .topbar h1{font-size:20px}.topbar__podtytul{display:none}
-}
+@media (max-width:900px){.topbar__podtytul{display:none}}
 @media print{.marka,.topbar{position:static}}
 
 /* Lista w profilu: pozycja w wierszu, pod spodem plus */
@@ -433,7 +419,6 @@ html{scroll-padding-top:112px;overscroll-behavior:none}
 .org-lista button{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:0;border-radius:7px;background:none;color:var(--tekst);font:inherit;text-align:left;cursor:pointer}
 .org-lista button:hover,.org-lista .is-czynna{background:var(--panel-2)}
 .org-lista .org-lista__nowa{margin-top:6px;border-top:1px solid var(--linia);border-radius:0 0 7px 7px}
-@media (max-width:900px){.sidebar .org{width:150px;flex:none;margin:0 6px;padding:4px 8px 4px 4px}.topbar__ust{width:34px;height:34px;margin-left:4px}.topbar__ust img{width:24px;height:24px}}
 /* pismo z pliku rozłożone na części */
 .pw-czesc{background:var(--panel);border:1px solid var(--linia);border-radius:14px;padding:16px 18px 18px}.pw-czesc h3{margin:0 0 14px;font-size:15.5px;line-height:1.35}
 /* krótkie rubryki dzielą trzy wiersze: nazwa, pole, uwagi. Dzięki temu pola obok siebie stoją równo także wtedy, gdy uwagę ma tylko jedno */

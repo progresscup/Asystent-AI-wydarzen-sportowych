@@ -1157,11 +1157,7 @@ tr.wiersz-nowy:hover td { background: var(--zloto-mgla); }
 
 @media (max-width: 900px) {
   #app { flex-direction: column; }
-  .sidebar { width: 100%; flex: none; height: auto; position: static; flex-direction: row; align-items: center; overflow-x: auto; }
-  .marka { border-bottom: 0; border-right: 1px solid var(--linia); padding: 12px 14px; white-space: nowrap; }
-  .nawigacja { display: flex; padding: 6px; }
-  .nawigacja a { white-space: nowrap; }
-  .nawigacja a span.etykieta { display: none; }
+  .sidebar { width: 100%; flex: none; }
   .stopka-boczna { display: none; }
   .siatka-2 { grid-template-columns: 1fr; }
   .siatka-pol { grid-template-columns: 1fr; }

@@ -1,0 +1,106 @@
+/* Telefon i wąski tablet: jeden pasek u góry, menu rozwijane na cały ekran,
+   równe przyciski i wiersze tabel ułożone pod sobą zamiast przewijania w bok.
+   Plik wczytuje się po pozostałych stylach ekranu. */
+.menu-tel { display: none; }
+
+@media (max-width: 900px) {
+  html { scroll-padding-top: 120px; }
+  .sidebar { position: sticky; top: 0; z-index: 40; display: block; height: 58px; overflow: hidden; background: var(--panel); }
+  .sidebar .marka { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 58px; min-height: 0; padding: 0 8px 0 16px; background: #000; border: 0; box-shadow: none; }
+  .sidebar .marka__logo { width: auto; height: 32px; max-width: calc(100% - 60px); object-fit: contain; object-position: left; }
+  .menu-tel { flex: none; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; color: #fff; cursor: pointer; }
+  .menu-tel svg { width: 26px; height: 26px; }
+  .menu-tel path { transform-origin: 12px 12px; transition: transform .2s; }
+  .menu-otwarte .menu-tel path:first-child { transform: translateY(4px) rotate(45deg); }
+  .menu-otwarte .menu-tel path:last-child { transform: translateY(-4px) rotate(-45deg); }
+  .topbar { top: 58px; z-index: 30; min-height: 46px; padding: 6px 16px 11px; }
+  .topbar h1 { font-size: 19px; }
+  .topbar__ust { display: none; }
+
+  .sidebar .nawigacja, .sidebar > .aim { visibility: hidden; }
+  .menu-otwarte { overflow: hidden; }
+  .menu-otwarte .sidebar { position: fixed; inset: 0; width: 100%; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .menu-otwarte .sidebar .nawigacja, .menu-otwarte .sidebar > .aim { visibility: visible; }
+  .menu-otwarte .main { padding-top: 58px; }
+  .menu-otwarte .nd { display: none; }
+  .sidebar .nawigacja { display: block; padding: 14px 14px 6px; overflow: visible; }
+  .sidebar .nawigacja--dol { margin-top: 6px; padding: 8px 14px 14px; }
+  .sidebar .nawigacja__sekcja { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-bottom: 16px; }
+  .sidebar .nawigacja__tytul, .sidebar .nawigacja .wybor-eventu { grid-column: 1 / -1; }
+  .sidebar .nawigacja .wybor-eventu { width: 100%; margin: 0 0 6px; min-height: 44px; }
+  .sidebar .nawigacja a { min-height: 46px; margin: 0; padding: 6px 8px; gap: 9px; white-space: normal; line-height: 1.2; font-size: 14px; }
+  .sidebar .nawigacja a span.etykieta { display: inline; min-width: 0; overflow-wrap: anywhere; }
+  .sidebar .org { width: 100%; margin: 0 0 14px; padding: 8px 12px 8px 8px; }
+  .sidebar > .aim { margin: 0 14px 24px; }
+
+  .btn { min-height: 42px; }
+  .btn--maly { min-height: 36px; }
+  .us-karta .btn { min-height: 44px; }
+}
+
+@media (max-width: 700px) {
+  /* pasek narzędzi: pola na całą szerokość, przyciski po dwa w rzędzie */
+  .filtry { gap: 8px; }
+  .filtry > * { margin: 0 !important; }
+  .filtry > .rozpychacz { display: none; }
+  .filtry > :is(select, input, label, div, p, .male, .btn--glowny) { flex: 1 1 100%; width: 100%; max-width: none; min-width: 0; box-sizing: border-box; }
+  .filtry .btn { flex: 1 1 calc(50% - 4px); justify-content: center; text-align: center; min-height: 42px; }
+  .filtry > :is(span, div):has(> .btn) { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
+  .filtry > label:has(input:not([type=checkbox])) { display: flex; align-items: center; gap: 10px; }
+  .filtry > label input:not([type=checkbox]) { flex: 0 1 60%; min-width: 0; margin-inline-start: auto; }
+  .filtry > label.pl-kwota input { flex-basis: 150px; }
+  .filtry > :is(select, input), .filtry > label input:not([type=checkbox]) { min-height: 42px; }
+  .filtry > :is(#poprz, #dzis, #nast) { flex: 0 0 auto; min-width: 46px; }
+  .filtry > #nast + strong { flex: 1; text-align: end; font-size: 17px !important; }
+  .bd-akcje { width: 100%; margin-bottom: 14px; } .bd-akcje .btn { flex: 1; justify-content: center; }
+  .kafelki { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kafelek { padding: 12px 14px; min-width: 0; } .kafelek__wartosc { font-size: 19px !important; overflow-wrap: anywhere; }
+  .kafelek:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .kanban { grid-template-columns: minmax(0, 1fr); }
+  .pomoc-ai__wiersz { flex-wrap: wrap; } .pomoc-ai__wiersz :is(input, textarea) { flex: 1 1 100%; min-height: 42px; box-sizing: border-box; }
+  .pomoc-ai__wiersz .btn { flex: 1; justify-content: center; }
+  .nd:not(.is-otwarty) .nd__bohater span { width: 54px; height: 54px; } .nd:not(.is-otwarty) .nd__bohater img { width: 78px; }
+
+  /* 16 px: iPhone nie powiększa strony po wejściu w pole */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; }
+
+  /* karta usługi: krótka, żeby praca w zakładce zaczynała się na pierwszym ekranie */
+  .us-karta { padding: 14px; gap: 10px 12px; align-items: center; grid-template-columns: 44px 1fr; }
+  .us-ikona { width: 44px; height: 44px; } .us-ikona img { width: 30px; height: 30px; }
+  .us-tresc h2 { margin: 0; font-size: 16px; }
+  .us-tresc p { display: none; }
+
+  /* listy zespołów i wpłat: każdy zespół jako wiersz na pełną szerokość */
+  table.tabela--zespoly, table.tabela--zespoly tbody { display: block; min-width: 0; width: 100%; }
+  table.tabela--zespoly thead { display: none; }
+  table.tabela--zespoly tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--linia); }
+  table.tabela--zespoly td { display: none; padding: 0 !important; border: 0; min-width: 0; background: none !important; }
+  table.tabela--zespoly td:nth-child(1), table.tabela--zespoly td:nth-child(2) { display: block; }
+  table.tabela--zespoly td.akcje { display: flex; align-items: center; gap: 2px; position: static; box-shadow: none; }
+  table.tabela--zespoly td.akcje .ikonka { opacity: 1; min-width: 36px; min-height: 36px; }
+  table.tabela--zespoly td.akcje [data-plus] { display: none; }
+  table.tabela--zespoly tr:has([data-edytuj]) td:nth-child(3), table.tabela--zespoly .wiersz-nowy td:nth-child(3) { display: block; grid-column: 2 / -1; grid-row: 2; }
+  table.tabela--zespoly .wiersz-nowy td:nth-child(2) { grid-column: 2 / -1; }
+
+  /* wpłaty: pod nazwą klubu kwota, data i przyciski */
+  table.tabela--zespoly tr:has([data-kwota]) { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.3fr); }
+  table.tabela--zespoly tr:has([data-kwota]) td:nth-child(7) { display: block; grid-column: 3; grid-row: 1; justify-self: end; }
+  table.tabela--zespoly tr:has([data-kwota]) td:nth-child(4) { display: block; grid-column: 2; grid-row: 2; }
+  table.tabela--zespoly tr:has([data-kwota]) td:nth-child(6) { display: block; grid-column: 3; grid-row: 2; }
+  table.tabela--zespoly tr:has([data-kwota]) td.akcje { grid-column: 2 / -1; grid-row: 3; gap: 8px; }
+  table.tabela--zespoly tr:has([data-kwota]) td.akcje .btn { flex: 1; justify-content: center; }
+
+  /* budżet: nazwa pozycji w pierwszym rzędzie, liczby w drugim */
+  .bd--koszty, .bd--przychody, .bd--koszty :is(thead, tbody), .bd--przychody :is(thead, tbody) { display: block; min-width: 0; width: 100%; }
+  :is(.bd--koszty, .bd--przychody) tr { display: grid; grid-template-columns: 1fr 1fr 1fr 36px; gap: 4px 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--linia); }
+  :is(.bd--koszty, .bd--przychody) :is(td, th) { min-width: 0; width: auto !important; padding: 0 2px !important; border: 0 !important; background: none !important; white-space: normal !important; }
+  :is(.bd--koszty, .bd--przychody) thead th:first-child { display: none; }
+  :is(.bd--koszty, .bd--przychody) td:first-child { grid-column: 1 / 4; }
+  :is(.bd--koszty, .bd--przychody) td:last-child:not(:first-child) { grid-column: 4; grid-row: 1; }
+  :is(.bd--koszty, .bd--przychody) tr:has(> td[colspan="3"]) > td:first-child { grid-column: 1 / 3; }
+  :is(.bd--koszty, .bd--przychody) td[colspan="5"] { grid-column: 1 / -1; }
+  :is(.bd--koszty, .bd--przychody) tr:is(.bd-dzial, .budzet__kat, .budzet__suma) { padding-inline: 8px; }
+  :is(.bd--koszty, .bd--przychody) tr.bd-dzial { background: var(--tekst); }
+  :is(.bd--koszty, .bd--przychody) tr.budzet__kat { background: var(--zloto-mgla); }
+  :is(.bd--koszty, .bd--przychody) .bd-nazwa { max-width: calc(100% - 40px); letter-spacing: 0; text-transform: none; }
+}

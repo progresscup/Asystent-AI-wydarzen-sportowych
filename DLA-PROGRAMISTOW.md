@@ -108,7 +108,7 @@ Polecenia logowania Claude i Codex w Ustawieniach układa `podpiecie()` w `ai.py
 W folderze z `.git` aktualizacja jest wyłączona, tam służy `git pull`. Numer wydania stoi w `wersja.json`: podnieś go przed wgraniem zmienionej paczki na serwer.
 Paczka ZIP i `wersja.json` z sumą idą na progresscup.pl razem.
 
-**Instalatory.** Po wysłaniu tagu z numerem z `wersja.json` (`git tag v1.1 && git push origin v1.1`) GitHub Actions składa pliki na Windowsa, Maca i Linuksa,
+**Instalatory.** Po wysłaniu tagu z numerem z `wersja.json` (`git tag v1.2 && git push origin v1.2`) GitHub Actions składa pliki na Windowsa, Maca i Linuksa,
 uruchamia każdy na jego systemie i wydaje wersję. Linki `releases/latest/download/…` prowadzą zawsze do najnowszej. Kod: `.github/workflows/instalatory.yml`, `instalatory/`.
 
 **Gotowość turnieju.** Karta turnieju ma w spisie wszystkie zakładki przygotowania i obsługi. Przy każdej stoi, ile jest

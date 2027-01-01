@@ -185,6 +185,13 @@
     PC.nadzis.odswiez();
   }
 
+  /* telefon: menu rozwija się na cały ekran i zamyka po wyborze zakładki */
+  function menuTel(otwarte) {
+    document.documentElement.classList.toggle('menu-otwarte', otwarte);
+    U.$('#menu-tel').setAttribute('aria-expanded', String(otwarte));
+    if (!otwarte) U.$('.sidebar').scrollTop = 0;
+  }
+
   /* zakładki z cichym zapisem same proszą o odświeżenie menu */
   PC.odswiezMenu = () => rysujNawigacje(trasa().widok);
 
@@ -217,6 +224,10 @@
     PC.marka.odswiez();
 
     window.addEventListener('hashchange', rysuj);
+    U.$('#menu-tel').onclick = () => menuTel(!document.documentElement.classList.contains('menu-otwarte'));
+    U.$('.sidebar').addEventListener('click', (e) => { if (e.target.closest('a')) menuTel(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menuTel(false); });
+    window.matchMedia('(min-width: 901px)').addEventListener('change', () => menuTel(false));
     PC.store.nasluchuj(() => {
       const t = trasa();
       const widok = PC.widoki[t.widok] || PC.widoki.profil;
