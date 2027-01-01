@@ -120,6 +120,7 @@ PC.widoki.social = (function () {
     if (t.planKomunikacji !== PC.komunikacja.WERSJA) { PC.komunikacja.zaloz(t); return; }   /* zapis sam odświeży widok */
 
     const dzis = u.iso(u.dzis()), q = adres(), dataNowego = q.get('dzien');
+    if (q.get('plakat')) { PC.plakat.ekran(cel, t); return; }
     if (q.get('post') || dataNowego) { rysujPost(cel, t, q.get('post') || '', /^\d{4}-\d\d-\d\d$/.test(dataNowego) ? dataNowego : t.dataOd); return; }
     const wszystko = PC.komunikacja.lista(t);
     const faza = fazaWybrana || PC.komunikacja.faza(dzis, t);
@@ -135,7 +136,7 @@ PC.widoki.social = (function () {
         '<i style="width:' + (l.length ? Math.round(100 * ok / l.length) : 0) + '%"></i></button>';
     }).join('') + '</div>';
 
-    html += '<div class="filtry"><button class="btn btn--glowny" id="km-dodaj">+ Dodaj</button>' +
+    html += '<div class="filtry"><button class="btn btn--glowny" id="km-dodaj">+ Dodaj</button><a class="btn" href="#/social?plakat=1">Plakat na zapisy</a>' +
       '<label class="male">Adres z wynikami <input id="km-wyniki" type="text" placeholder="https://" value="' + u.esc(t.linkWynikow || '') + '"></label>' +
       '<label class="male">Informator <input id="km-informator" type="text" placeholder="https://" value="' + u.esc(t.linkInformatora || '') + '"></label>' +
       '<span class="rozpychacz"></span><button class="btn" id="km-druk">Drukuj</button>' + PC.util.guzikPDF('km-druk', '') + '</div>';

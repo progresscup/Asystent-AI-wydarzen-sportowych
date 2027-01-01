@@ -61,6 +61,7 @@ Rodzaj publikacji ustala długość i układ:
 - Rolka i Film: opis pod filmem, jedna mocna linia i najwyżej dwa krótkie zdania. Pisz o tym, co widać w filmie według polecenia. Nie pisz scenariusza.
 - Relacja: napis na ekran, jedno krótkie zdanie, do 80 znaków.
 - Karuzela: opis pod zdjęciami, jedna mocna linia i krótkie rozwinięcie.
+- Ogłoszenie na grupie: post organizatora na cudzej grupie na Facebooku, gdzie trenerzy i rodzice szukają turniejów. Czyta go ktoś, kto organizatora nie zna. Pierwsza linia mówi, kogo szukamy: turniej i rocznik. Potem termin, miejsce, format i wolne miejsca w osobnych wierszach z emoji, jedno albo dwa zdania o tym, co czeka drużynę (tylko z polecenia i pola organizator), na końcu jak się zapisać. O wolnych miejscach pisz wyłącznie wtedy, gdy na liście jest zmienna wolne_miejsca; inaczej wystarczy, że trwają zapisy. Do 700 znaków, bez hasztagów. Gdy takich ogłoszeń jest kilka, każde ma inną pierwszą linię, inną kolejność i inne zdania, bo trafią na różne grupy.
 - Aktualność: tytuł w pierwszej linii i dwa, trzy krótkie akapity informacyjne.
 - Wiadomość: treść maila, krótko i bez emoji.
 

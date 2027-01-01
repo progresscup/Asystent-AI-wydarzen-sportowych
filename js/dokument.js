@@ -40,6 +40,7 @@ PC.dokument = (function () {
 
   /* Zdjęcia przycięte i przyciemnione tak jak na podglądzie, żeby PDF i Canva dostały gotowe obrazy. */
   async function splaszcz(d) {
+    d = await d;      /* plakat składa się dopiero po kliknięciu */
     const obrazy = {}, nr = {}, strony = [], W = d.w || 1440, H = d.h || 810;
     for (const s of d.strony) {
       const el = [];
@@ -62,7 +63,7 @@ PC.dokument = (function () {
           nr[k] = 'o' + Object.keys(nr).length;
           obrazy[nr[k]] = e.dop === 'wypelnij' && !e.kolo ? c.toDataURL('image/jpeg', 0.86) : c.toDataURL('image/png');
         }
-        el.push({ t: 'o', x: vx, y: vy, w: vw, h: vh, src: nr[k] });
+        el.push({ t: 'o', x: vx, y: vy, w: vw, h: vh, src: nr[k], grupa: e.grupa });
       }
       strony.push({ tlo: s.tlo, el: el });
     }
@@ -94,15 +95,16 @@ PC.dokument = (function () {
     if (okno) okno.document.body.textContent = 'Tworzę projekt w Canvie…';
     guzik.disabled = true; guzik.textContent = 'Tworzę w Canvie…';
     canva().then((s) => {
-      if (szablon && (s.szablony || {})[szablon.wariant]) return canva({ akcja: 'szablon', nazwa: nazwa, wariant: szablon.wariant, pola: szablon.pola }).then((w) => {
+      if (szablon && szablon.wariant && (s.szablony || {})[szablon.wariant]) return canva({ akcja: 'szablon', nazwa: nazwa, wariant: szablon.wariant, pola: szablon.pola }).then((w) => {
         if (w.niepolaczona) { if (okno) okno.close(); bezCanvy(d, nazwa); return; }
         if (okno) { okno.opener = null; okno.location.replace(w.adres); }
         if (okno && !szablon.uwagi.length) { u.toast('Zaproszenie jest w Twojej Canvie.'); return; }
         u.modal({ tytul: 'Zaproszenie jest w Canvie', tresc: (szablon.uwagi.length ? '<ul>' + szablon.uwagi.map((x) => '<li>' + u.esc(x) + '</li>').join('') + '</ul>' : '') +
           '<p><a class="btn btn--glowny" target="_blank" rel="noopener" href="' + u.esc(w.adres) + '">Otwórz zaproszenie</a></p>' });
       });
-      if (!s.polaczone) { if (okno) okno.close(); bezCanvy(d, nazwa); return; }
+      if (!s.polaczone && !(szablon && szablon.plakat && (s.szablony || {}).plakat)) { if (okno) okno.close(); bezCanvy(d, nazwa); return; }
       return splaszcz(d).then((x) => canva(Object.assign({ akcja: 'projekt', nazwa: nazwa }, x))).then((w) => {
+        if (w.niepolaczona) { if (okno) okno.close(); bezCanvy(d, nazwa); return; }
         if (okno) { okno.opener = null; okno.location.replace(w.adres); } else u.modal({ tytul: 'Projekt jest w Canvie', tresc: '<p><a class="btn btn--glowny" target="_blank" rel="noopener" href="' + u.esc(w.adres) + '">Otwórz projekt</a></p>' });
         u.toast('Projekt jest w Twojej Canvie.');
       });

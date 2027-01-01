@@ -365,20 +365,22 @@ PC.widoki.organizer = (function () {
   const zapytaj = (tresc) => fetch('/api/herby', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tresc) }).then((r) => r.json()).then((d) => { if (!d.ok) throw new Error(d.blad || 'Nie udało się poszukać herbów.'); return d.herby || []; });
   const wytnij = (l) => l.reduce((p, x) => p.then((w) => PC.obrazy.herb(x.obraz).then((o) => o ? PC.obrazy.wyslij(o).then((a) => w.concat({ a: a, n: x.nazwa, z: x.zrodlo })) : w)), Promise.resolve([]));
 
-  function szukajHerbow(t, znowu) {
+  /* plakat (js/plakat.js) podaje własną listę nazw i odświeża swój spis */
+  function szukajHerbow(t, znowu, nazwy, odswiez) {
+    const pokaz = odswiez || pokazHerby;
     const u = U(), h = ust().herby || {}, n = ust().herbyNowe || {}, miasta = {};
     S().zespolyTurnieju(t.id).forEach((z) => { miasta[u.klucz(z.klub)] = z.miejscowosc || ''; });
-    const lista = herbyDruzyn(t).map((x) => ({ k: u.klucz(x), klub: x, miejscowosc: miasta[u.klucz(x)] || '' }))
+    const lista = (nazwy || herbyDruzyn(t)).map((x) => ({ k: u.klucz(x), klub: x, miejscowosc: miasta[u.klucz(x)] || '' }))
       .filter((x) => !h[x.k] && szukane.get(x.k) !== 'trwa' && (znowu ? !(n[x.k] && n[x.k].l.length) : !n[x.k] && !szukane.has(x.k)));
     if (!lista.length) return;
     lista.forEach((x) => szukane.set(x.k, 'trwa'));
-    pokazHerby();
+    pokaz();
     const kolejka = lista.slice(), brak = []; let powod = '';
     const blad = (x, e) => { szukane.set(x.k, 'blad'); powod = powod || e.message; };
     const nastepny = () => {
       const x = kolejka.shift();
       if (!x) return Promise.resolve();
-      return zapytaj({ klub: x.klub, miejscowosc: x.miejscowosc }).then(wytnij).then((l) => { if (l.length) { szukane.delete(x.k); nowe(x.k, { l: l, i: 0 }); } else brak.push(x); }, (e) => blad(x, e)).then(() => { pokazHerby(); return nastepny(); });
+      return zapytaj({ klub: x.klub, miejscowosc: x.miejscowosc }).then(wytnij).then((l) => { if (l.length) { szukane.delete(x.k); nowe(x.k, { l: l, i: 0 }); } else brak.push(x); }, (e) => blad(x, e)).then(() => { pokaz(); return nastepny(); });
     };
     /* czego nie ma w bazie klubów, tego model szuka na stronach klubów */
     const paczka = () => {
@@ -386,9 +388,9 @@ PC.widoki.organizer = (function () {
       if (!p.length) return Promise.resolve();
       return zapytaj({ kluby: p.map((x) => ({ klub: x.klub, miejscowosc: x.miejscowosc })) })
         .then((w) => p.reduce((q, x, i) => q.then(() => wytnij(w[i] || [])).then((l) => { szukane.delete(x.k); nowe(x.k, { l: l, i: 0 }); }), Promise.resolve()))
-        .catch((e) => p.forEach((x) => { if (szukane.get(x.k) === 'trwa') blad(x, e); })).then(() => { pokazHerby(); return paczka(); });
+        .catch((e) => p.forEach((x) => { if (szukane.get(x.k) === 'trwa') blad(x, e); })).then(() => { pokaz(); return paczka(); });
     };
-    Promise.all([nastepny(), nastepny(), nastepny()]).then(paczka).then(() => { pokazHerby(); if (powod && znowu) u.toast(powod, 'blad'); });
+    Promise.all([nastepny(), nastepny(), nastepny()]).then(paczka).then(() => { pokaz(); if (powod && znowu) u.toast(powod, 'blad'); });
   }
 
   function rysujHerby(root, t, sam) {
@@ -416,5 +418,5 @@ PC.widoki.organizer = (function () {
     if (!sam) szukajHerbow(t);
   }
 
-  return { tytul: 'Organizer', podtytul: 'Posiłki, zdjęcia i szatnie ułożone tak, żeby nie wchodziły w mecze', render, dokument, doHarmonogramu, posilki, stan, kolizje };
+  return { tytul: 'Organizer', podtytul: 'Posiłki, zdjęcia i szatnie ułożone tak, żeby nie wchodziły w mecze', render, dokument, doHarmonogramu, posilki, stan, kolizje, szukajHerbow, szuka: (k) => szukane.get(k) === 'trwa' };
 })();

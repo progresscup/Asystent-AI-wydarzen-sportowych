@@ -69,12 +69,12 @@ PC.podpiecia = (function () {
       test: () => PC.widoki.faktury.zapytaj('?lista=1&okres=this_year').then((d) => ({ ok: true, opis: 'Faktur w tym roku: ' + d.faktury.length + (d.wiecej ? '+' : '') }))
         .catch((e) => ({ ok: false, opis: e.message })) },
     { id: 'canva', nazwa: 'Canva', zrodlo: 'Twoje konto w canva.com',
-      doCzego: 'Zaproszenie, regulamin, harmonogram i organizer otwierają się jako nowy projekt na Twoim koncie, gotowy do poprawiania.', gdzie: 'Zaproszenie, Regulamin, Harmonogram, Organizer',
+      doCzego: 'Zaproszenie, plakat, regulamin, harmonogram i organizer otwierają się jako nowy projekt na Twoim koncie, gotowy do poprawiania.', gdzie: 'Zaproszenie, Social media, Regulamin, Harmonogram, Organizer',
       srodek: () => {
         const u = U();
         const sz = cv.szablony || {};
-        return '<div class="pd__fakt">' + [['1', '1 dzień'], ['2', '2 dni'], ['3', '3 dni i więcej']].map((w) => { const a = sz[w[0]] ? 'https://www.canva.com/design/' + sz[w[0]] + '/edit' : '';
-          return '<label>Szablon zaproszenia: ' + w[1] + '<span><input type="url" data-cv-szablon="' + w[0] + '" autocomplete="off" placeholder="https://www.canva.com/design/…" value="' + a + '">' + (a ? '<a class="btn btn--maly" target="_blank" rel="noopener" href="' + a + '">Otwórz</a>' : '') + '</span></label>'; }).join('') +
+        return '<div class="pd__fakt">' + [['1', 'Szablon zaproszenia: 1 dzień'], ['2', 'Szablon zaproszenia: 2 dni'], ['3', 'Szablon zaproszenia: 3 dni i więcej'], ['plakat', 'Plakat: pusty projekt 1080 × 1350 px']].map((w) => { const a = sz[w[0]] ? 'https://www.canva.com/design/' + sz[w[0]] + '/edit' : '';
+          return '<label>' + w[1] + '<span><input type="url" data-cv-szablon="' + w[0] + '" autocomplete="off" placeholder="https://www.canva.com/design/…" value="' + a + '">' + (a ? '<a class="btn btn--maly" target="_blank" rel="noopener" href="' + a + '">Otwórz</a>' : '') + '</span></label>'; }).join('') +
           jakPolaczyc('<ol><li>Włącz w Canvie logowanie dwuetapowe (MFA). Bez niego Canva nie da dostępu.</li>' +
           '<li>Wejdź na <a href="https://www.canva.com/developers/apps" target="_blank" rel="noopener">canva.com/developers</a> i utwórz aplikację, w której użytkownicy logują się za pomocą Canvy.</li><li>W zakładce Outside Canva kliknij „Start integrating”.</li>' +
           '<li>W zakresach zaznacz <code>design:content</code> z prawem zapisu.</li><li>Jako adres powrotu wklej ' + doKopii(cv.powrot || '') + '</li><li>Skopiuj Client ID, wygeneruj Client secret i wklej oba niżej.</li></ol>') +

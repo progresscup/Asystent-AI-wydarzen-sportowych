@@ -15,6 +15,7 @@ komputerze, bez zakładania konta. Każda zakładka zdejmuje jeden kłopot:
 | Układanie meczów na boiska i godziny | Harmonogram |
 | Wyniki na kartce, rodzice pytają o tabelę | Wyniki turnieju, Kartki sędziowskie |
 | Co i kiedy napisać do trenerów i na Facebooka | Mailing, Social media |
+| Plakat z herbami drużyn i opis na grupy, na których szukasz drużyn | Social media, „Plakat na zapisy” |
 | Zaproszenie dla trenerów składane w Canvie | Zaproszenie |
 | Dyplomy wypisywane ręcznie | Dyplomy, Nagrody |
 | Umowy, rachunki, faktury | Umowy i faktury, Budżet |
@@ -64,6 +65,9 @@ Podpinasz w Ustawieniach. Bez nich działa reszta panelu.
   projekt, którego pola tekstowe mają nazwy (w Canvie: aplikacja do masowego tworzenia albo connector), a listę nazw daje `szablon()` w `js/views/zaproszenie.js`.
   „Otwórz w Canvie” robi kopię i wypełnia ją danymi turnieju, szablon zostaje bez zmian. Działa przez połączone konto albo przez connector Canva
   w Claude Code (`canva_hak.py` podstawia treść). Bez szablonu zaproszenie idzie do Canvy jako gotowe strony.
+- **Plakat w Canvie.** Baza to pusty projekt 1080 × 1350 px, adres wklejasz w Ustawieniach (klucz `plakat` w `stan/canva-szablon.json`). „Otwórz w Canvie” robi
+  kopię przez connector Canva w Claude Code i układa na niej napisy, kształty, zdjęcie i herby jako osobne elementy (ponad 6 herbów idzie jednym obrazem, bo Canva
+  ogranicza liczbę wgrań). Kod: `_plakat` w `canva.py`, kroków pilnuje `canva_hak.py`.
 - **Canva.** Regulamin, harmonogram i organizer otwierają się jako nowy projekt na Twoim koncie. Włączasz w Canvie
   logowanie dwuetapowe, zakładasz własną aplikację na canva.com/developers, wklejasz jej Client ID i Client secret i zgadzasz się na dostęp. Klucze leżą
   w `stan/canva.json` na Twoim komputerze. Bez podpięcia pobierzesz plik PPTX i przeciągniesz go na stronę Canvy. Kod: `canva.py`.

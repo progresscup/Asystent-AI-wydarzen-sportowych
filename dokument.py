@@ -21,8 +21,8 @@ FONTY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonty")
 
 
 def _wymiary(dane: dict) -> tuple:
-    """Slajd 16:9 albo kartka A4 w pionie (js/a4.js)."""
-    return (595, 842) if (dane or {}).get("w") == 595 else (1440, 810)
+    """Slajd 16:9, kartka A4 w pionie (js/a4.js) albo plakat 4:5 (js/plakat.js)."""
+    return {595: (595, 842), 1080: (1080, 1350)}.get((dane or {}).get("w"), (1440, 810))
 
 
 def _strony(dane: dict) -> tuple:
@@ -243,7 +243,7 @@ def pptx(dane: dict) -> bytes:
                     for i, a in enumerate(e["ak"]):
                         ak = q.text_frame.paragraphs[0] if not i else q.text_frame.add_paragraph()
                         ak.alignment = WYR.get(e.get("wyr"), PP_ALIGN.LEFT)
-                        ak.line_spacing = 1.0 if anton else round(e["inter"] / 1.22, 2)   # naturalny wiersz Montserrat to 1,22 wysokości pisma
+                        ak.line_spacing = (round(e["inter"] / 1.505, 2) if e.get("scisle") else 1.0) if anton else round(e["inter"] / 1.22, 2)   # naturalny wiersz Montserrat to 1,22 wysokości pisma
                         if i and a.get("od"):
                             ak.space_before = Pt(round(a["od"] * e["roz"], 1))
                         wpisz(ak, [dict(f, kur=True, k=k or f.get("k")) for f in a["f"]] if anton else a["f"], e["roz"], _kolor(e.get("k"), "#FFFFFF"), "Anton" if anton else kroj)

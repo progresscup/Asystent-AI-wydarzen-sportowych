@@ -145,7 +145,7 @@ PC.widoki.turnieje = (function () {
       powrot: { adres: '#/turnieje', nazwa: 'Turnieje' },
       tytul: () => t.nazwa || 'Nowy turniej',
       dopisek: t.dataOd ? u.esc(u.fmtZakres(t.dataOd, t.dataDo)) + (dni >= 0 ? ' · ' + u.wzglednie(t.dataOd) : '') : '',
-      akcje: id === NOWY ? '' : '<button class="btn btn--maly" id="druk-turniej">Drukuj</button>' + PC.util.guzikPDF('druk-turniej', 'btn--maly') + '<button class="btn btn--maly btn--gro" id="usun-turniej">Usuń</button>',
+      akcje: id === NOWY ? '' : '<button class="btn btn--maly" id="plakat-turniej">Plakat na zapisy</button><button class="btn btn--maly" id="druk-turniej">Drukuj</button>' + PC.util.guzikPDF('druk-turniej', 'btn--maly') + '<button class="btn btn--maly btn--gro" id="usun-turniej">Usuń</button>',
       obok: 'zaproszenie',
       dzialy: () => { const g = PC.gotowosc.dla(id === NOWY ? Object.assign({}, t, { id: '' }) : s.znajdz('turnieje', id));
         return PC.dzialyTurnieju.map((d) => ({ tytul: d.tytul, dopisek: PC.gotowosc.procent(d.pozycje.map((p) => g[p.klucz])) + '%',
@@ -250,6 +250,7 @@ PC.widoki.turnieje = (function () {
       return true;
     };
     const klik = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+    klik('#plakat-turniej', () => { if (brakuje()) return; s.ustawAktywny(id); location.hash = '#/social?plakat=1'; });
     klik('#druk-turniej', () => PC.util.druk());
     klik('#usun-turniej', () => u.potwierdz('Usunąć na stałe?', 'Usunięte zostaną też zespoły i zadania przypisane do tego turnieju.', () => {
       location.hash = '#/turnieje';
@@ -305,7 +306,8 @@ PC.widoki.turnieje = (function () {
       }
       const aktywnyId = (s.aktywnyTurniej() || {}).id;
       lista.innerHTML = widoczne.map((t) => {
-        const b = s.bilansTurnieju(t.id);
+        const b = Object.assign({}, s.bilansTurnieju(t.id));
+        if (t.rozegrany) b.zespolow = t.rozegrany;   /* edycja z historii: znamy liczbę drużyn, listy nie ma */
         const minal = u.doDni(t.dataDo || t.dataOd) < 0;
         const zadania = s.stan().zadania.filter((z) => z.turniejId === t.id);
         const zrobione = zadania.filter((z) => z.zrobione).length;
@@ -313,7 +315,7 @@ PC.widoki.turnieje = (function () {
           '<div class="turniej__data">' + u.fmtZakres(t.dataOd, t.dataDo).toUpperCase() +
           (minal ? '' : ' &middot; ' + u.wzglednie(t.dataOd)) + '</div>' +
           '<div class="turniej__nazwa">' + u.esc(t.nazwa) + '</div>' +
-          '<div class="turniej__meta">' + u.esc(t.miejsce || '') + ' &middot; ' + u.esc(t.format || '') +
+          '<div class="turniej__meta">' + u.esc(t.miejsce || '') + (t.format ? ' &middot; ' + u.esc(t.format) : '') +
           ' &middot; ' + u.esc(t.kategoria || '') + '</div>' +
           '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
           (t.typ === 'Zlecenie' ? u.znacznik('Zlecenie' + (t.klient ? ': ' + t.klient : ''), 'niebieski') : '') +
@@ -335,14 +337,20 @@ PC.widoki.turnieje = (function () {
               ? '<span style="color:var(--bursztyn)">brak ' + u.zl(b.brakuje) + '</span>'
               : '<span style="color:var(--zielony)">wpłaty domknięte</span>') +
           '</div>' +
-          '<div class="male" style="margin-top:6px">Zadania: ' + zrobione + '/' + zadania.length + '</div>' +
+          '<div class="male" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px"><span>Zadania: ' + zrobione + '/' + zadania.length + '</span>' +
+          '<button class="btn btn--maly" data-plakat="' + t.id + '">Plakat na zapisy</button></div>' +
           '</div>';
       }).join('');
+      lista.querySelectorAll('[data-plakat]').forEach((el) => {
+        el.onclick = (x) => { x.stopPropagation(); s.ustawAktywny(el.getAttribute('data-plakat')); location.hash = '#/social?plakat=1'; };
+      });
       lista.querySelectorAll('[data-turniej]').forEach((el) => {
         el.onclick = () => szczegoly(el.getAttribute('data-turniej'));
       });
     }
 
+    /* same zakończone: pokazujemy je od razu, zamiast pustej listy */
+    if (turnieje.length && !turnieje.some((t) => u.doDni(t.dataDo || t.dataOd) >= 0)) chk.checked = true;
     chk.onchange = rysuj;
     root.querySelector('#nowy-turniej').onclick = nowy;
     rysuj();
